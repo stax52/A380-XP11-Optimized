@@ -227,6 +227,13 @@ fn native_displays() {
     let profile = std::env::var("PROFILE").unwrap_or_else(|_| "release".into());
     let target_os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
     let library = displays_library(&target_os);
+    // The Windows experimental plugin is distributed as win.xpl only.
+    // Its matching release's native display library is already installed
+    // beside it and is loaded dynamically with the normal ABI check.
+    println!("cargo:rerun-if-env-changed=A380_DISPLAYS_USE_INSTALLED");
+    if target_os == "windows" && std::env::var("A380_DISPLAYS_USE_INSTALLED").as_deref() == Ok("1") {
+        return;
+    }
     let profile_dir = out.ancestors().nth(3).unwrap_or(&out).to_path_buf();
     // A release's library, for builds without the a380-displays source and Skia.
     println!("cargo:rerun-if-env-changed=A380_DISPLAYS_PREBUILT");
