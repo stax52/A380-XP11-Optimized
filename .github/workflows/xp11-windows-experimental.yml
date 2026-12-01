@@ -1,0 +1,57 @@
+name: XP11 Windows experimental plugin
+on:
+  push:
+    branches: [xp11/input-compatibility]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - name: Enable long Git paths
+        run: git config --global core.longpaths true
+      - uses: actions/checkout@v4
+        with:
+          path: a380
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.97.1
+          targets: x86_64-pc-windows-gnu
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          path-type: inherit
+          install: mingw-w64-x86_64-gcc
+      - name: Check toolchain
+        shell: msys2 {0}
+        working-directory: a380
+        run: |
+          rustc --version
+          gcc --version
+          cargo --version
+      - name: XP11 pointer regression tests
+        shell: msys2 {0}
+        working-directory: a380
+        run: cargo test --locked --target x86_64-pc-windows-gnu --features js --lib display::panel_xp11::tests
+      - name: Build experimental JS-display plugin
+        shell: msys2 {0}
+        working-directory: a380
+        run: cargo build --locked --release --target x86_64-pc-windows-gnu --features js --lib
+      - name: Package plugin
+        shell: pwsh
+        working-directory: a380
+        run: |
+          New-Item -ItemType Directory -Path out -Force | Out-Null
+          Copy-Item target/x86_64-pc-windows-gnu/release/fbw_a380_systems.dll out/win.xpl
+          $hash = (Get-FileHash out/win.xpl -Algorithm SHA256).Hash
+          "SHA256: $hash" | Set-Content out/SHA256.txt
+          "Experimental JS-display-only plugin. Native C++ displays are not included. Source commit: $env:GITHUB_SHA. Test in a separate aircraft copy; not a verified simulator release." | Set-Content out/README.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xp11-win-experimental-js
+          path: a380/out/*
+          if-no-files-found: error
