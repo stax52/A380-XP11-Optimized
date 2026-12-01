@@ -107,13 +107,12 @@ impl Pointer {
         } else if self.pending {
             // The press came a frame before X-Plane moved the position (click-only builds).
             self.pending = false;
-            if on_panel {
+            // A delayed panel coordinate is only evidence of a press while
+            // the physical button is still held. After release, a change in UV
+            // may be ordinary hover movement and must not synthesize a click.
+            if down && on_panel {
                 out.push((xp::MOUSE_DOWN, uv.0, uv.1));
-                if down {
-                    self.held = true;
-                } else {
-                    out.push((xp::MOUSE_UP, uv.0, uv.1));
-                }
+                self.held = true;
             }
         } else if down && !self.was_down {
             if on_panel {
@@ -256,6 +255,20 @@ mod tests {
         assert_eq!(p.step((0.5, 0.5), true, (40, 40)), vec![(xp::MOUSE_DOWN, 0.5, 0.5)]);
         assert_eq!(p.step((0.5, 0.5), false, (40, 40)), vec![(xp::MOUSE_UP, 0.5, 0.5)]);
         assert_eq!(p.step((0.5, 0.5), true, (40, 40)), vec![(xp::MOUSE_DOWN, 0.5, 0.5)], "the same spot again presses again");
+    }
+
+    #[test]
+    fn delayed_hover_after_button_release_does_not_click() {
+        let mut p = Pointer::default();
+        assert!(p.step((0.1, 0.1), false, (0, 0)).is_empty());
+        // A button press away from the last known panel coordinate.
+        assert!(p.step((0.1, 0.1), true, (40, 40)).is_empty());
+        // The button was released before the panel position changed.
+        assert!(p.step((0.5, 0.5), false, (41, 40)).is_empty());
+        assert!(p.step((0.6, 0.5), false, (42, 40)).is_empty());
+        // An actual subsequent press at the new location still works.
+        assert_eq!(p.step((0.6, 0.5), true, (42, 40)), vec![(xp::MOUSE_DOWN, 0.6, 0.5)]);
+        assert_eq!(p.step((0.6, 0.5), false, (42, 40)), vec![(xp::MOUSE_UP, 0.6, 0.5)]);
     }
 
     #[test]
