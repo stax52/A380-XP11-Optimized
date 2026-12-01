@@ -62,15 +62,16 @@ impl Atlas {
     }
 }
 
-/// Presses on the panel texture from what X-Plane 11 reports each frame: the last 3D panel click position
-/// (changed means a new click landed on the panel), the left button, and the mouse position (a second click
-/// on the very same spot leaves the position unchanged).
+/// Presses on the panel texture from what X-Plane 11 reports each frame: the 3D panel position under the
+/// mouse (some X-Plane 11 builds move it on hover, others only on a click), the left button, and the mouse
+/// position. Only the button presses; moving over a screen is never a click.
 #[derive(Default)]
 pub struct Pointer {
     last: Option<(f32, f32)>,
     held: bool,
     was_down: bool,
-    press_mouse: Option<(c_int, c_int)>,
+    pending: bool,
+    moved_mouse: Option<(c_int, c_int)>,
 }
 
 impl Pointer {
@@ -82,14 +83,19 @@ impl Pointer {
             return out;
         };
         let moved = (uv.0 - last.0).abs() > 1e-6 || (uv.1 - last.1).abs() > 1e-6;
+        if moved {
+            self.moved_mouse = Some(mouse);
+        }
         if uv.0 < 0. || uv.1 < 0. {
             if self.held {
                 out.push((xp::MOUSE_UP, last.0, last.1));
                 self.held = false;
             }
+            self.pending = false;
             self.was_down = down;
             return out;
         }
+        let on_panel = moved || self.moved_mouse == Some(mouse);
         if self.held {
             if moved {
                 out.push((xp::MOUSE_DRAG, uv.0, uv.1));
@@ -98,17 +104,23 @@ impl Pointer {
                 out.push((xp::MOUSE_UP, uv.0, uv.1));
                 self.held = false;
             }
-        } else if moved {
-            out.push((xp::MOUSE_DOWN, uv.0, uv.1));
-            self.press_mouse = Some(mouse);
-            if down {
+        } else if self.pending {
+            // The press came a frame before X-Plane moved the position (click-only builds).
+            self.pending = false;
+            // A delayed panel coordinate is only evidence of a press while
+            // the physical button is still held. After release, a change in UV
+            // may be ordinary hover movement and must not synthesize a click.
+            if down && on_panel {
+                out.push((xp::MOUSE_DOWN, uv.0, uv.1));
+                self.held = true;
+            }
+        } else if down && !self.was_down {
+            if on_panel {
+                out.push((xp::MOUSE_DOWN, uv.0, uv.1));
                 self.held = true;
             } else {
-                out.push((xp::MOUSE_UP, uv.0, uv.1));
+                self.pending = true;
             }
-        } else if down && !self.was_down && self.press_mouse == Some(mouse) {
-            out.push((xp::MOUSE_DOWN, uv.0, uv.1));
-            self.held = true;
         }
         self.was_down = down;
         out
@@ -216,22 +228,47 @@ mod tests {
     }
 
     #[test]
-    fn a_new_click_position_with_the_button_held_presses_drags_and_releases() {
+    fn hovering_over_a_screen_never_clicks() {
         let mut p = Pointer::default();
-        assert!(p.step((0., 0.), false, (5, 5)).is_empty());
+        p.step((0.1, 0.1), false, (0, 0));
+        for i in 1..20 {
+            let f = i as f32 / 100.;
+            assert!(p.step((0.1 + f, 0.2), false, (i, 3)).is_empty(), "hover step {i} clicked");
+        }
+    }
+
+    #[test]
+    fn pressing_where_the_mouse_hovers_presses_drags_and_releases() {
+        let mut p = Pointer::default();
+        p.step((0., 0.), false, (5, 5));
+        assert!(p.step((0.2, 0.3), false, (10, 10)).is_empty());
         assert_eq!(p.step((0.2, 0.3), true, (10, 10)), vec![(xp::MOUSE_DOWN, 0.2, 0.3)]);
-        assert!(p.step((0.2, 0.3), true, (10, 10)).is_empty());
         assert_eq!(p.step((0.25, 0.3), true, (12, 10)), vec![(xp::MOUSE_DRAG, 0.25, 0.3)]);
         assert_eq!(p.step((0.25, 0.3), false, (12, 10)), vec![(xp::MOUSE_UP, 0.25, 0.3)]);
     }
 
     #[test]
-    fn a_click_inside_one_frame_is_a_tap_and_the_same_spot_again_presses_again() {
+    fn a_build_that_moves_the_position_only_after_the_press_lands_one_frame_later() {
         let mut p = Pointer::default();
-        p.step((0., 0.), false, (0, 0));
-        assert_eq!(p.step((0.5, 0.5), false, (40, 40)), vec![(xp::MOUSE_DOWN, 0.5, 0.5), (xp::MOUSE_UP, 0.5, 0.5)]);
+        p.step((0.1, 0.1), false, (0, 0));
+        assert!(p.step((0.1, 0.1), true, (40, 40)).is_empty());
         assert_eq!(p.step((0.5, 0.5), true, (40, 40)), vec![(xp::MOUSE_DOWN, 0.5, 0.5)]);
         assert_eq!(p.step((0.5, 0.5), false, (40, 40)), vec![(xp::MOUSE_UP, 0.5, 0.5)]);
+        assert_eq!(p.step((0.5, 0.5), true, (40, 40)), vec![(xp::MOUSE_DOWN, 0.5, 0.5)], "the same spot again presses again");
+    }
+
+    #[test]
+    fn delayed_hover_after_button_release_does_not_click() {
+        let mut p = Pointer::default();
+        assert!(p.step((0.1, 0.1), false, (0, 0)).is_empty());
+        // A button press away from the last known panel coordinate.
+        assert!(p.step((0.1, 0.1), true, (40, 40)).is_empty());
+        // The button was released before the panel position changed.
+        assert!(p.step((0.5, 0.5), false, (41, 40)).is_empty());
+        assert!(p.step((0.6, 0.5), false, (42, 40)).is_empty());
+        // An actual subsequent press at the new location still works.
+        assert_eq!(p.step((0.6, 0.5), true, (42, 40)), vec![(xp::MOUSE_DOWN, 0.6, 0.5)]);
+        assert_eq!(p.step((0.6, 0.5), false, (42, 40)), vec![(xp::MOUSE_UP, 0.6, 0.5)]);
     }
 
     #[test]
@@ -239,13 +276,14 @@ mod tests {
         let mut p = Pointer::default();
         p.step((0.3, 0.3), false, (0, 0));
         assert!(p.step((-1., -1.), false, (9, 9)).is_empty());
-        assert_eq!(p.step((0.3, 0.3), false, (9, 9)), vec![(xp::MOUSE_DOWN, 0.3, 0.3), (xp::MOUSE_UP, 0.3, 0.3)]);
+        assert!(p.step((-1., -1.), true, (9, 9)).is_empty());
     }
 
     #[test]
     fn a_click_elsewhere_in_the_cockpit_does_nothing() {
         let mut p = Pointer::default();
         p.step((0.1, 0.1), false, (0, 0));
+        assert!(p.step((0.1, 0.1), true, (300, 200)).is_empty());
         assert!(p.step((0.1, 0.1), true, (300, 200)).is_empty());
         assert!(p.step((0.1, 0.1), false, (300, 200)).is_empty());
     }
