@@ -131,6 +131,7 @@ impl CockpitLevers {
             return;
         }
         if let (Some(d), Some(ratio)) = (self.xplane_speedbrake, physical_move) {
+            crate::log(&format!("XP11 controls: physical speedbrake axis moved to {ratio:.3}; writing native handle"));
             xplm.set_f(d, ratio as f32);
         }
         let armed = vars.read(&self.armed) != 0.;
