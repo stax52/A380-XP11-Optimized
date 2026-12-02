@@ -90,6 +90,9 @@ struct Refs {
     vert: Option<DataRef>,
     side: Option<DataRef>,
     prop: [Option<DataRef>; 6],
+    /// Additive forces are supported from X-Plane 10.30 onward and do not
+    /// require a working generic-turbine or native engine-force override.
+    plug: [Option<DataRef>; 6],
 }
 
 pub struct EngineForces {
@@ -98,6 +101,8 @@ pub struct EngineForces {
     /// Time with meaningful model thrust but effectively no native engine thrust.
     silent_native_s: f64,
     applying: bool,
+    xp11_plug_mode: bool,
+    missing_refs_logged: bool,
     log_s: f64,
     location_logged: bool,
     applied_thrust_n: Option<f64>,
@@ -138,10 +143,20 @@ impl EngineForces {
                     f("sim/flightmodel/forces/M_prop"),
                     f("sim/flightmodel/forces/N_prop"),
                 ],
+                plug: [
+                    f("sim/flightmodel/forces/fside_plug_acf"),
+                    f("sim/flightmodel/forces/fnrml_plug_acf"),
+                    f("sim/flightmodel/forces/faxil_plug_acf"),
+                    f("sim/flightmodel/forces/L_plug_acf"),
+                    f("sim/flightmodel/forces/M_plug_acf"),
+                    f("sim/flightmodel/forces/N_plug_acf"),
+                ],
             },
             verifier: Verifier::default(),
             silent_native_s: 0.,
             applying: false,
+            xp11_plug_mode: false,
+            missing_refs_logged: false,
             log_s: 0.0,
             location_logged: false,
             applied_thrust_n: None,
@@ -175,44 +190,64 @@ impl EngineForces {
         }
         let (vert, side) = (Self::array(xplm, self.refs.vert), Self::array(xplm, self.refs.side));
         let rated_total = rated_n * ENGINES as f64;
-        // POINT_XYZ is optional when the newer flightmodel2 engine locations
-        // provide the mount points. The source position can be absent in XP11.
+        // The legacy engine force override may not have all six writable force
+        // refs in XP11. Read the native engine feedback before selecting a path.
+        let rated_total = rated_n * ENGINES as f64;
         let complete = self.refs.override_forces.is_some() && self.refs.prop.iter().all(Option::is_some);
-        if !complete {
-            return;
-        }
         if !self.applying {
             let theirs_t = Self::array(xplm, self.refs.thrust);
-            let predicted = prop_forces(&theirs_t, &pos, &vert, &side);
             let actual = self.refs.prop.map(|d| d.map_or(0.0, |d| f64::from(xplm.get_f(d))));
             let total: f64 = theirs_t.iter().sum();
             let native_silent = native_thrust_missing(ours_n, &theirs_t, &actual, rated_total);
             self.silent_native_s = if native_silent { self.silent_native_s + dt.clamp(0., 0.5) } else { 0. };
-            let verified = self.verifier.step(&predicted, &actual, total, rated_total, dt);
-            if verified || self.silent_native_s >= SILENT_NATIVE_S {
-                if !verified {
-                    crate::log(&format!(
-                        "engine forces: XP11 compatibility fallback after {SILENT_NATIVE_S:.0} s without native thrust; model supplies {:.0} kN, native engines {:.0} kN",
-                        ours_n.iter().sum::<f64>() / 1e3, total / 1e3
-                    ));
-                }
-                if verified {
-                    crate::log(&format!(
-                        "engine forces: X-Plane's own thrust sums matched for {VERIFY_S:.0} s (faxil {:.0}/{:.0} kN, M {:.0}/{:.0} kNm, N {:.0}/{:.0} kNm); physics engine thrust takes over",
-                        predicted[2] / 1e3, actual[2] / 1e3, predicted[4] / 1e3, actual[4] / 1e3, predicted[5] / 1e3, actual[5] / 1e3
-                    ));
-                }
+
+            // Laminar's supported custom-engine path: add a NEGATIVE axial
+            // force (ACF Z points aft) through faxil_plug_acf each flight-loop
+            // frame. X-Plane clears these shared plugin-force datarefs each
+            // frame. This is XP11-only, requires sustained missing native
+            // thrust and an available additive-force dataref, and never runs
+            // alongside the generic force override.
+            if crate::xp11_shim::is_xp11()
+                && self.silent_native_s >= SILENT_NATIVE_S
+                && self.refs.plug[2].is_some()
+            {
                 self.applying = true;
-            } else {
-                self.log_s += dt;
-                if self.log_s >= 30.0 && total >= VERIFY_MIN_SHARE * rated_total {
-                    self.log_s = 0.0;
+                self.xp11_plug_mode = true;
+                crate::log(&format!(
+                    "engine forces: XP11 additive-force fallback armed after {SILENT_NATIVE_S:.0} s; model thrust {:.0} kN, native thrust {:.0} N, plugin faxil_plug_acf available",
+                    ours_n.iter().sum::<f64>() / 1e3, total
+                ));
+            } else if !complete {
+                if !self.missing_refs_logged {
+                    self.missing_refs_logged = true;
                     crate::log(&format!(
-                        "engine forces: still on X-Plane's engines, sums differ (faxil {:.0}/{:.0} kN, L {:.0}/{:.0}, M {:.0}/{:.0}, N {:.0}/{:.0} kNm)",
-                        predicted[2] / 1e3, actual[2] / 1e3, predicted[3] / 1e3, actual[3] / 1e3, predicted[4] / 1e3, actual[4] / 1e3, predicted[5] / 1e3, actual[5] / 1e3
+                        "engine forces: cannot use native override; override ref={} prop refs={} plug axial ref={}",
+                        self.refs.override_forces.is_some(),
+                        self.refs.prop.iter().filter(|d| d.is_some()).count(),
+                        self.refs.plug[2].is_some()
                     ));
                 }
                 return;
+            } else {
+                let predicted = prop_forces(&theirs_t, &pos, &vert, &side);
+                let verified = self.verifier.step(&predicted, &actual, total, rated_total, dt);
+                if verified {
+                    crate::log(&format!(
+                        "engine forces: X-Plane native thrust sums verified; physics engine takes over (faxil {:.0}/{:.0} kN)",
+                        predicted[2] / 1e3, actual[2] / 1e3
+                    ));
+                    self.applying = true;
+                } else {
+                    self.log_s += dt;
+                    if self.log_s >= 10.0 && ours_n.iter().sum::<f64>() >= VERIFY_MIN_SHARE * rated_total {
+                        self.log_s = 0.0;
+                        crate::log(&format!(
+                            "engine forces: waiting on native force verification (XP11={}, model {:.0} kN, native {:.0} N, prop axial {:.0} N, silent {:.1} s, plug available={})",
+                            crate::xp11_shim::is_xp11(), ours_n.iter().sum::<f64>() / 1e3, total, actual[2], self.silent_native_s, self.refs.plug[2].is_some()
+                        ));
+                    }
+                    return;
+                }
             }
         }
         let ours = prop_forces(ours_n, &pos, &vert, &side);
@@ -222,13 +257,26 @@ impl EngineForces {
             self.verifier = Verifier::default();
             return;
         }
-        if let Some(d) = self.refs.override_forces {
-            xplm.set_i(d, 1);
-        }
         self.applied_thrust_n = Some(-ours[2]);
-        for (d, v) in self.refs.prop.iter().zip(ours) {
-            if let Some(d) = d {
-                xplm.set_f(*d, v as f32);
+        if self.xp11_plug_mode {
+            // Add, never replace: flight-model damage and other plugins can
+            // also contribute forces to these per-frame accumulators.
+            if let Some(d) = self.refs.override_forces {
+                xplm.set_i(d, 0);
+            }
+            for (d, v) in self.refs.plug.iter().zip(ours) {
+                if let Some(d) = d {
+                    xplm.set_f(*d, (f64::from(xplm.get_f(*d)) + v) as f32);
+                }
+            }
+        } else {
+            if let Some(d) = self.refs.override_forces {
+                xplm.set_i(d, 1);
+            }
+            for (d, v) in self.refs.prop.iter().zip(ours) {
+                if let Some(d) = d {
+                    xplm.set_f(*d, v as f32);
+                }
             }
         }
     }
@@ -243,6 +291,8 @@ impl EngineForces {
             xplm.set_i(d, 0);
         }
         self.applying = false;
+        self.xp11_plug_mode = false;
+        self.applied_thrust_n = None;
         self.silent_native_s = 0.;
     }
 }
