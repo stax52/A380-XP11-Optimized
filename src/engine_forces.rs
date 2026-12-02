@@ -14,6 +14,10 @@ use crate::xp::{DataRef, Xplm};
 
 pub const ENGINES: usize = 4;
 const VERIFY_S: f64 = 3.0;
+/// XP11 compatibility: give native thrust a chance before using the model if
+/// X-Plane supplies no propulsive force at all. This is *not* a bypass for
+/// disagreement between two nonzero flight models.
+const SILENT_NATIVE_S: f64 = 3.0;
 /// The share of the four engines' rated thrust needed before a comparison means anything.
 const VERIFY_MIN_SHARE: f64 = 0.05;
 const FORCE_TOLERANCE: f64 = 0.03;
@@ -91,10 +95,24 @@ struct Refs {
 pub struct EngineForces {
     refs: Refs,
     verifier: Verifier,
+    /// Time with meaningful model thrust but effectively no native engine thrust.
+    silent_native_s: f64,
     applying: bool,
     log_s: f64,
     location_logged: bool,
     applied_thrust_n: Option<f64>,
+}
+
+/// A compatibility escape hatch for XP11 aircraft whose generic engine produces
+/// no usable thrust. Do not activate if X-Plane is already generating thrust:
+/// that case must still pass the normal force-sign and magnitude verifier.
+fn native_thrust_missing(ours_n: &[f64; ENGINES], native_n: &[f64; ENGINES], native_prop: &Prop, rated_total_n: f64) -> bool {
+    rated_total_n.is_finite()
+        && rated_total_n > 0.
+        && ours_n.iter().chain(native_n.iter()).chain(native_prop.iter()).all(|v| v.is_finite())
+        && ours_n.iter().sum::<f64>() >= VERIFY_MIN_SHARE * rated_total_n
+        && native_n.iter().all(|v| v.abs() <= 0.0025 * rated_total_n)
+        && native_prop[2].abs() <= 0.005 * rated_total_n
 }
 
 fn finite_and_bounded(p: &Prop, rated_total_n: f64) -> bool {
@@ -122,6 +140,7 @@ impl EngineForces {
                 ],
             },
             verifier: Verifier::default(),
+            silent_native_s: 0.,
             applying: false,
             log_s: 0.0,
             location_logged: false,
@@ -156,7 +175,9 @@ impl EngineForces {
         }
         let (vert, side) = (Self::array(xplm, self.refs.vert), Self::array(xplm, self.refs.side));
         let rated_total = rated_n * ENGINES as f64;
-        let complete = self.refs.override_forces.is_some() && self.refs.prop.iter().all(Option::is_some) && self.refs.xyz.is_some();
+        // POINT_XYZ is optional when the newer flightmodel2 engine locations
+        // provide the mount points. The source position can be absent in XP11.
+        let complete = self.refs.override_forces.is_some() && self.refs.prop.iter().all(Option::is_some);
         if !complete {
             return;
         }
@@ -165,11 +186,22 @@ impl EngineForces {
             let predicted = prop_forces(&theirs_t, &pos, &vert, &side);
             let actual = self.refs.prop.map(|d| d.map_or(0.0, |d| f64::from(xplm.get_f(d))));
             let total: f64 = theirs_t.iter().sum();
-            if self.verifier.step(&predicted, &actual, total, rated_total, dt) {
-                crate::log(&format!(
-                    "engine forces: X-Plane's own thrust sums matched for {VERIFY_S:.0} s (faxil {:.0}/{:.0} kN, M {:.0}/{:.0} kNm, N {:.0}/{:.0} kNm); physics engine thrust takes over",
-                    predicted[2] / 1e3, actual[2] / 1e3, predicted[4] / 1e3, actual[4] / 1e3, predicted[5] / 1e3, actual[5] / 1e3
-                ));
+            let native_silent = native_thrust_missing(ours_n, &theirs_t, &actual, rated_total);
+            self.silent_native_s = if native_silent { self.silent_native_s + dt.clamp(0., 0.5) } else { 0. };
+            let verified = self.verifier.step(&predicted, &actual, total, rated_total, dt);
+            if verified || self.silent_native_s >= SILENT_NATIVE_S {
+                if !verified {
+                    crate::log(&format!(
+                        "engine forces: XP11 compatibility fallback after {SILENT_NATIVE_S:.0} s without native thrust; model supplies {:.0} kN, native engines {:.0} kN",
+                        ours_n.iter().sum::<f64>() / 1e3, total / 1e3
+                    ));
+                }
+                if verified {
+                    crate::log(&format!(
+                        "engine forces: X-Plane's own thrust sums matched for {VERIFY_S:.0} s (faxil {:.0}/{:.0} kN, M {:.0}/{:.0} kNm, N {:.0}/{:.0} kNm); physics engine thrust takes over",
+                        predicted[2] / 1e3, actual[2] / 1e3, predicted[4] / 1e3, actual[4] / 1e3, predicted[5] / 1e3, actual[5] / 1e3
+                    ));
+                }
                 self.applying = true;
             } else {
                 self.log_s += dt;
@@ -211,6 +243,7 @@ impl EngineForces {
             xplm.set_i(d, 0);
         }
         self.applying = false;
+        self.silent_native_s = 0.;
     }
 }
 
@@ -219,6 +252,28 @@ mod tests {
     use super::*;
 
     const POS: [[f64; 3]; 4] = [[-25.7, -2.0, -3.0], [-15.4, -2.5, 2.0], [15.4, -2.5, 2.0], [25.7, -2.0, -3.0]];
+
+    #[test]
+    fn xp11_missing_native_thrust_requires_meaningful_model_thrust() {
+        let native = [0.; ENGINES];
+        let prop = [0.; 6];
+        assert!(native_thrust_missing(&[80e3; ENGINES], &native, &prop, 1.4e6));
+        assert!(!native_thrust_missing(&[1e3; ENGINES], &native, &prop, 1.4e6));
+    }
+
+    #[test]
+    fn xp11_fallback_never_ignores_real_native_thrust_or_bad_values() {
+        let model = [80e3; ENGINES];
+        let mut native = [0.; ENGINES];
+        native[1] = 35e3;
+        assert!(!native_thrust_missing(&model, &native, &[0.; 6], 1.4e6));
+        native = [0.; ENGINES];
+        let mut prop = [0.; 6];
+        prop[2] = -50e3;
+        assert!(!native_thrust_missing(&model, &native, &prop, 1.4e6));
+        prop[2] = f64::NAN;
+        assert!(!native_thrust_missing(&model, &native, &prop, 1.4e6));
+    }
 
     #[test]
     fn forward_thrust_is_negative_faxil_and_engines_below_the_cg_pitch_up() {
