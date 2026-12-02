@@ -477,6 +477,9 @@ pub struct Throttles {
     calibration: Calibration,
     generation: u64,
     hardware_levers: [bool; 4],
+    /// XP11's generic Throttle assignment (axis function 4), common on
+    /// Saitek quadrants, is separate from Throttle 1..4 (functions 20..23).
+    generic_waking: crate::WakingAxis,
     lever_waking: [crate::WakingAxis; 4],
     levers: [Cockpit; 4],
     reversers: [Cockpit; 2],
@@ -517,6 +520,7 @@ impl Throttles {
             calibration: Calibration::default(),
             generation: u64::MAX,
             hardware_levers: [false; 4],
+            generic_waking: crate::WakingAxis::default(),
             lever_waking: [crate::WakingAxis::default(); 4],
             levers: [
                 Cockpit::new("fbw/cockpit/throttle_lever_1"),
@@ -552,13 +556,29 @@ impl Throttles {
         if let Some(d) = self.joy_value {
             xplm.get_vf(d, &mut raw_axes);
         }
+        let mut generic_raw: Option<f64> = None;
         if let Some(d) = self.joy_avail {
             let mut avail = [0 as std::os::raw::c_int; AXIS_THROTTLE_1 + 4];
             xplm.get_vi(d, &mut avail);
             crate::latch_axes(&mut self.hardware_levers, &avail[AXIS_THROTTLE_1..]);
+            // The generic Throttle axis is not a Throttle 1 axis in X-Plane's
+            // documented assignments. Read it explicitly if no per-engine
+            // assignment exists, retaining the native ratio until the pilot
+            // actually moves the quadrant after aircraft loading.
+            if !self.hardware_levers.iter().any(|&h| h) && avail[AXIS_THROTTLE_GENERIC] != 0 {
+                let raw = raw_axes[AXIS_THROTTLE_GENERIC] as f64;
+                if raw.is_finite() && self.generic_waking.woken(raw) {
+                    generic_raw = Some(raw.clamp(0., 1.));
+                }
+            }
             ratio = spread_two_levers(ratio, self.hardware_levers);
+            ratio = spread_generic_throttle(ratio, self.hardware_levers, generic_raw);
         }
-        let raw = raw_levers(&raw_axes[AXIS_THROTTLE_1..], self.hardware_levers);
+        let raw = if let Some(raw) = generic_raw {
+            [Some(raw); 4]
+        } else {
+            raw_levers(&raw_axes[AXIS_THROTTLE_1..], self.hardware_levers)
+        };
         let reverse = REVERSE_TOGGLED.load(Ordering::Relaxed) | REVERSE_HELD.load(Ordering::Relaxed);
         let hardware: [f64; 8] = std::array::from_fn(|i| if i < 4 { ratio[i] as f64 } else { raw_axes[AXIS_THROTTLE_1 + i - 4] as f64 });
         if TOGA_REQUESTED.swap(false, Ordering::Relaxed) {
@@ -672,7 +692,16 @@ impl Drop for Throttles {
     }
 }
 
+/// X-Plane's axis-assignment function 4: generic throttle, not Throttle 1.
+const AXIS_THROTTLE_GENERIC: usize = 4;
 const AXIS_THROTTLE_1: usize = 20;
+
+fn spread_generic_throttle(ratio: [f32; 4], hardware: [bool; 4], generic: Option<f64>) -> [f32; 4] {
+    match (hardware.iter().any(|&h| h), generic) {
+        (false, Some(raw)) if raw.is_finite() => [raw.clamp(0., 1.) as f32; 4],
+        _ => ratio,
+    }
+}
 
 pub fn spread_two_levers(ratio: [f32; 4], hardware_levers: [bool; 4]) -> [f32; 4] {
     match hardware_levers {
@@ -748,6 +777,15 @@ mod tests {
         let t = thrust_lever_angle_table();
         assert!(close(angle_for_axis(&t, -1.0, false), TLA_IDLE));
         assert!(close(angle_for_axis(&t, -1.0, true), TLA_REVERSE));
+    }
+
+    #[test]
+    fn xp11_generic_saitek_throttle_drives_all_four_engines() {
+        let initial = [0.0, 0.0, 0.0, 0.0];
+        assert_eq!(spread_generic_throttle(initial, [false; 4], Some(0.7)), [0.7f64 as f32; 4]);
+        assert_eq!(spread_generic_throttle(initial, [false; 4], None), initial);
+        assert_eq!(spread_generic_throttle(initial, [true, false, false, false], Some(0.7)), initial);
+        assert_eq!(spread_generic_throttle(initial, [false; 4], Some(f64::NAN)), initial);
     }
 
     #[test]
