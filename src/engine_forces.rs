@@ -189,7 +189,6 @@ impl EngineForces {
             }
         }
         let (vert, side) = (Self::array(xplm, self.refs.vert), Self::array(xplm, self.refs.side));
-        let rated_total = rated_n * ENGINES as f64;
         // The legacy engine force override may not have all six writable force
         // refs in XP11. Read the native engine feedback before selecting a path.
         let rated_total = rated_n * ENGINES as f64;
