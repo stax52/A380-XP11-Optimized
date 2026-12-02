@@ -673,6 +673,12 @@ impl Handling {
         xplm.get_vi(avail_ref, &mut avail);
         xplm.get_vf(value_ref, &mut value);
         crate::latch_axes(&mut self.axis_seen, &avail);
+        if self.ticks % 300 == 1 {
+            crate::log(&format!(
+                "XP11 controls: flaps axis mapped={} raw={:.3}, remembered={} (input events require physical movement)",
+                avail[AXIS_FLAPS] != 0, value[AXIS_FLAPS], self.axis_seen[AXIS_FLAPS]
+            ));
+        }
         let seen = self.axis_seen;
         let axis = |i: usize| crate::hardware_axis(seen[i] as c_int, value[i]);
         let either = |a: Option<f64>, b: Option<f64>| match (a, b) {
@@ -702,7 +708,10 @@ impl Handling {
             let (event, data) = match i {
                 0 => ("AXIS_LEFT_BRAKE_SET", aspects::f64_to_pos_32k(v)),
                 1 => ("AXIS_RIGHT_BRAKE_SET", aspects::f64_to_pos_32k(v)),
-                2 => ("AXIS_FLAPS_SET", aspects::f64_to_pos_32k(v)),
+                2 => {
+                    crate::log(&format!("XP11 controls: physical flap axis moved to {v:.3}; sending AXIS_FLAPS_SET"));
+                    ("AXIS_FLAPS_SET", aspects::f64_to_pos_32k(v))
+                },
                 // X-Plane's tiller is -1 (left) to 1; MSFS's steering axis
                 // is inverted (nose_wheel_steering.rs:50-55).
                 3 => ("AXIS_STEERING_SET", aspects::f64_to_pos_32k((1. - v) / 2.)),
