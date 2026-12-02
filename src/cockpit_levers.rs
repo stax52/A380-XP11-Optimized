@@ -11,6 +11,19 @@ use crate::Vars;
 const STICK_X: &str = "fbw/cockpit/yoke_lever_stick1_l_r";
 const STICK_Y: &str = "fbw/cockpit/yoke_lever_stick_fore1_aft";
 const SPEEDBRAKE: &str = "fbw/cockpit/lever_speed_brake";
+/// X-Plane's documented joystick axis-assignment function for Speedbrakes.
+const AXIS_SPEEDBRAKES: usize = 14;
+const AXIS_MOVE_EPSILON: f64 = 1e-4;
+
+/// Only an actual movement is treated as an input. At aircraft load an
+/// assigned hardware axis can still hold an outdated position; do not use
+/// that first reading to unexpectedly deploy the spoilers.
+fn moved_axis(previous: &mut Option<f64>, current: Option<f64>) -> Option<f64> {
+    let current = current.filter(|v| v.is_finite())?.clamp(0., 1.);
+    let moved = previous.is_some_and(|last| (current - last).abs() > AXIS_MOVE_EPSILON);
+    *previous = Some(current);
+    moved.then_some(current)
+}
 /// The F/O's sidestick: X-Plane has one joystick, the captain's, and the real sticks are not coupled.
 const FO_STICK: [&str; 2] = ["fbw/cockpit/yoke_lever_stick2_l_r", "fbw/cockpit/yoke_lever_stick_fore2_aft"];
 
@@ -42,6 +55,9 @@ pub struct CockpitLevers {
     sticks: [Cockpit; 2],
     speedbrake: Cockpit,
     xplane_speedbrake: Option<DataRef>,
+    speedbrake_axis_avail: Option<DataRef>,
+    speedbrake_axis_value: Option<DataRef>,
+    last_speedbrake_axis: Option<f64>,
     fo_stick: [Option<DataRef>; 2],
     ticks: u32,
 }
@@ -56,6 +72,9 @@ impl CockpitLevers {
             sticks: [Cockpit::new(STICK_X), Cockpit::new(STICK_Y)],
             speedbrake: Cockpit::new(SPEEDBRAKE),
             xplane_speedbrake: xplm.find("sim/cockpit2/controls/speedbrake_ratio"),
+            speedbrake_axis_avail: xplm.find("sim/joystick/joy_mapped_axis_avail"),
+            speedbrake_axis_value: xplm.find("sim/joystick/joy_mapped_axis_value"),
+            last_speedbrake_axis: None,
             fo_stick: [None; 2],
             ticks: 0,
         }
@@ -80,7 +99,29 @@ impl CockpitLevers {
                 }
             }
         }
+        // XP11's stock speedbrake dataref is not always driven when another
+        // plugin owns the control surfaces. Read the mapped physical axis
+        // directly and mirror only *movement* onto the native handle, which
+        // the PRIM computers read on their next tick.
+        let physical_move = match (self.speedbrake_axis_avail, self.speedbrake_axis_value) {
+            (Some(a), Some(v)) => {
+                let mut avail = [0 as std::os::raw::c_int; AXIS_SPEEDBRAKES + 1];
+                let mut raw = [0f32; AXIS_SPEEDBRAKES + 1];
+                xplm.get_vi(a, &mut avail);
+                xplm.get_vf(v, &mut raw);
+                if avail[AXIS_SPEEDBRAKES] != 0 {
+                    moved_axis(&mut self.last_speedbrake_axis, Some(raw[AXIS_SPEEDBRAKES] as f64))
+                } else {
+                    self.last_speedbrake_axis = None;
+                    None
+                }
+            }
+            _ => None,
+        };
         if !(look || self.speedbrake.dataref.is_some()) {
+            if let (Some(d), Some(ratio)) = (self.xplane_speedbrake, physical_move) {
+                xplm.set_f(d, ratio as f32);
+            }
             return;
         }
         if let Some(dragged) = self.speedbrake.moved(xplm) {
@@ -88,6 +129,9 @@ impl CockpitLevers {
                 xplm.set_f(d, xplane_speedbrake_for_lever(dragged as f64) as f32);
             }
             return;
+        }
+        if let (Some(d), Some(ratio)) = (self.xplane_speedbrake, physical_move) {
+            xplm.set_f(d, ratio as f32);
         }
         let armed = vars.read(&self.armed) != 0.;
         self.speedbrake.write(xplm, speedbrake_fraction(armed, vars.read(&self.handle)) as f32);
@@ -97,6 +141,17 @@ impl CockpitLevers {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hardware_speedbrake_only_changes_after_physical_movement() {
+        let mut previous = None;
+        assert_eq!(moved_axis(&mut previous, Some(0.6)), None);
+        assert_eq!(moved_axis(&mut previous, Some(0.6)), None);
+        assert_eq!(moved_axis(&mut previous, Some(0.95)), Some(0.95));
+        assert_eq!(moved_axis(&mut previous, Some(f64::NAN)), None);
+        assert_eq!(moved_axis(&mut previous, None), None);
+        assert_eq!(moved_axis(&mut previous, Some(0.0)), Some(0.0));
+    }
 
     #[test]
     fn the_sidestick_sits_mid_clip_when_centred() {
