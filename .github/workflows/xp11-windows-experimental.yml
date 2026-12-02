@@ -45,6 +45,7 @@ jobs:
         run: |
           cargo test --locked --target x86_64-pc-windows-gnu --features js,native-displays --lib engine_forces::tests
           cargo test --locked --target x86_64-pc-windows-gnu --features js,native-displays --lib throttle::tests
+          cargo test --locked --target x86_64-pc-windows-gnu --features js,native-displays --lib cockpit_levers::tests
       - name: Build v1.0.5 plugin with native display support
         shell: msys2 {0}
         working-directory: a380
@@ -57,9 +58,9 @@ jobs:
           Copy-Item target/x86_64-pc-windows-gnu/release/fbw_a380_systems.dll out/win.xpl
           $hash = (Get-FileHash out/win.xpl -Algorithm SHA256).Hash
           "SHA256: $hash" | Set-Content out/SHA256.txt
-          "Experimental v0.3 XP11 compatibility: preserve v0.2 mouse guard and installed native displays; add guarded engine-force fallback and generic throttle axis handling. Source commit: $env:GITHUB_SHA. Test only in a separate matching aircraft copy; not simulator validated." | Set-Content out/README.txt
+          "Experimental v0.3 XP11 compatibility: preserve v0.2 mouse guard and installed native displays; add guarded engine-force fallback and physical throttle/speedbrake axis handling. Source commit: $env:GITHUB_SHA. Test only in a separate matching aircraft copy; not simulator validated." | Set-Content out/README.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: xp11-v03-force-throttle-win
+          name: xp11-v03-controls-thrust-win
           path: a380/out/*
           if-no-files-found: error
