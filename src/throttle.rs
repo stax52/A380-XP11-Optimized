@@ -490,6 +490,7 @@ pub struct Throttles {
     source_quiet: [f64; 4],
     /// Seconds until the cockpit datarefs are looked for again.
     retry: f64,
+    trace_s: f64,
 }
 
 /// Engines 1 and 4 have no reverser.
@@ -536,6 +537,7 @@ impl Throttles {
             source: [""; 4],
             source_quiet: [0.; 4],
             retry: 0.,
+            trace_s: 0.,
         }
     }
 
@@ -557,9 +559,11 @@ impl Throttles {
             xplm.get_vf(d, &mut raw_axes);
         }
         let mut generic_raw: Option<f64> = None;
+        let mut generic_axis_present = false;
         if let Some(d) = self.joy_avail {
             let mut avail = [0 as std::os::raw::c_int; AXIS_THROTTLE_1 + 4];
             xplm.get_vi(d, &mut avail);
+            generic_axis_present = avail[AXIS_THROTTLE_GENERIC] != 0;
             crate::latch_axes(&mut self.hardware_levers, &avail[AXIS_THROTTLE_1..]);
             // The generic Throttle axis is not a Throttle 1 axis in X-Plane's
             // documented assignments. Read it explicitly if no per-engine
@@ -579,6 +583,14 @@ impl Throttles {
         } else {
             raw_levers(&raw_axes[AXIS_THROTTLE_1..], self.hardware_levers)
         };
+        self.trace_s += delta.max(0.);
+        if self.trace_s >= 8.0 {
+            self.trace_s = 0.;
+            crate::log(&format!(
+                "XP11 controls: throttle generic mapped={} raw={:.3} selected={:?}; individual axes={:?}, native ratios={ratio:?}",
+                generic_axis_present, raw_axes[AXIS_THROTTLE_GENERIC], generic_raw, self.hardware_levers
+            ));
+        }
         let reverse = REVERSE_TOGGLED.load(Ordering::Relaxed) | REVERSE_HELD.load(Ordering::Relaxed);
         let hardware: [f64; 8] = std::array::from_fn(|i| if i < 4 { ratio[i] as f64 } else { raw_axes[AXIS_THROTTLE_1 + i - 4] as f64 });
         if TOGA_REQUESTED.swap(false, Ordering::Relaxed) {
