@@ -1,0 +1,56 @@
+name: Inspect published XP12 A380 ACF source patch
+on:
+  push:
+    branches: [xp11/v1.0.5-compatibility]
+    paths: [.github/workflows/xp11-acf-source-inspection.yml]
+permissions:
+  contents: read
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Retrieve published XP12 v1.0.3-1.0.5 ACF patches
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p downloads out
+          base="https://github.com/Vihaan2012-cmyk/A380-For-X-Plane-12-Based-on-The-FBW-A380/releases/download"
+          for ver in 1.0.3 1.0.4 1.0.5; do
+            curl --fail --location --retry 3 --silent --show-error --output "downloads/v${ver}.zip" "$base/v${ver}/fbw-a380x-xp-${ver}-part1.zip"
+          done
+          python3 - <<'PY'
+          from pathlib import Path
+          import zipfile
+          import json
+          root = Path('out')
+          summaries = {}
+          for ver in ('1.0.3', '1.0.4', '1.0.5'):
+              with zipfile.ZipFile(f'downloads/v{ver}.zip') as archive:
+                  names = [n for n in archive.namelist() if n.endswith(('A380.acfpatch', 'A380.acf'))]
+                  print(f'v{ver}: {len(names)} matching ACF entries: {names}')
+                  if not names:
+                      continue
+                  for name in names:
+                      data = archive.read(name)
+                      dest = root / f'v{ver}' / Path(name).name
+                      dest.parent.mkdir(parents=True, exist_ok=True)
+                      dest.write_bytes(data)
+                      text = data.decode('latin-1')
+                      gear = [line for line in text.splitlines() if ('_gear/' in line or '/_v10_att_gear' in line) and line.startswith(('P ', '=', '~'))]
+                      summaries[ver] = {'source': name, 'count': len(gear), 'lines': gear}
+                      print(f'v{ver}: {len(gear)} gear-related ACF patch records')
+          (root / 'gear-summary.json').write_text(json.dumps(summaries, indent=2), encoding='utf-8')
+          for ver, summary in summaries.items():
+              print('GEAR-RECORDS', ver)
+              for line in summary['lines']:
+                  if any(x in line for x in ('_gear_x', '_gear_y', '_gear_z', '_leg_len', '_tire_radius', '_gear_type', '_wheel', '_part_specs_invis', '_stat_def', '_gear_load_fraction')):
+                      print(line)
+          if not summaries:
+              raise SystemExit('No original A380 ACF or patch found in the published archives')
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xp12-v105-published-acf-source-patches
+          path: out/**
+          if-no-files-found: error
