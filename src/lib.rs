@@ -2518,7 +2518,7 @@ impl Plugin {
         // Apply cockpit and physical speedbrake input BEFORE the PRIM input
         // snapshot; otherwise a quadrant movement is only written after
         // the PRIM has already sampled the previous native handle value.
-        self.cockpit_levers.update(&mut self.vars, xplm);
+        let speedbrake_input = self.cockpit_levers.update(&mut self.vars, xplm);
         // The engines first, so the systems see this tick's engines.
         let levers = self.throttles.update(xplm, delta);
         self.fadec.update(&mut self.vars, xplm, &levers, delta, self.time);
@@ -2527,6 +2527,9 @@ impl Plugin {
         // buses, then the surface commands. The FADECs come after the engine
         // control, which writes the thrust limits they read.
         let mut readings = self.prim_refs.read(xplm);
+        if let Some(ratio) = speedbrake_input {
+            (readings.spoilers_armed, readings.spoilers_handle_position) = prim::SimReadings::spoilers_from_xplane(ratio);
+        }
         readings.inputs[2] = prim::SimReadings::from_xplane_axes(0., 0., self.handling.rudder_axis())[2];
         crate::perf::lap("tick: extra_backend_fbw");
         // [slot tick: extra_backend_fbw] Before the PRIMs: updateFlyByWire's
@@ -3992,7 +3995,7 @@ pub unsafe extern "C" fn XPluginStart(
     let xplm_ref = &raw mut XPLM;
     *xplm_ref = Some(xplm);
     diag::start();
-    log("XP11 compatibility candidate v0.6-physical-axis-20261203 (v0.4 thrust retained; calibrated physical quadrant input)");
+    log("XP11 compatibility candidate v0.7-native-requests-20261203 (XP11 flap request and native quadrant fallback)");
     log(&format!("starting on {} {}, X-Plane at {:?}", std::env::consts::OS, std::env::consts::ARCH, xp::system_path()));
     #[cfg(feature = "js")]
     browser_screens::prepare_chromium();

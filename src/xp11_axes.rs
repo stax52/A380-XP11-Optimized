@@ -34,12 +34,29 @@ pub(crate) fn read<const M: usize>(xplm: &Xplm, functions: [usize; M]) -> [Optio
     let mut reversed = [0i32; N];
     let n = count.min(xplm.get_vf(v, &mut raw)).min(xplm.get_vf(lo, &mut min))
         .min(xplm.get_vf(hi, &mut max)).min(xplm.get_vi(rev, &mut reversed));
+    if functions.as_slice() == [4, 20, 21, 22, 23] { trace(&assignments[..n], &raw[..n]); }
     for (i, function) in functions.into_iter().enumerate() {
         if let Some(j) = unique_slot(&assignments[..n], function) {
             out[i] = calibrated(raw[j], min[j], max[j], reversed[j]);
         }
     }
     out
+}
+
+static TRACE: std::sync::Mutex<Option<(std::time::Instant, Vec<f32>)>> = std::sync::Mutex::new(None);
+fn trace(assignments: &[i32], raw: &[f32]) {
+    let Ok(mut state) = TRACE.lock() else { return };
+    let now = std::time::Instant::now();
+    if let Some((last, _)) = &*state {
+        if now.duration_since(*last).as_secs_f32() < 1.0 { return; }
+    }
+    let assigned: Vec<_> = assignments.iter().enumerate().filter(|(_, f)| **f != 0)
+        .map(|(i, f)| (i, *f, raw[i])).collect();
+    let moving: Vec<_> = state.as_ref().map(|(_, old)| raw.iter().zip(old).enumerate()
+        .filter(|(_, (v, last))| v.is_finite() && (**v - **last).abs() > 0.02)
+        .map(|(i, (v, _))| (i, assignments[i], *v)).collect()).unwrap_or_default();
+    crate::log(&format!("XP11 quadrant slots (slot, assignment, raw): assigned={assigned:?}; moving={moving:?}"));
+    *state = Some((now, raw.to_vec()));
 }
 
 #[cfg(test)]

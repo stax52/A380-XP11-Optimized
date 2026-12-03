@@ -470,6 +470,8 @@ pub struct Throttles {
     table: LookupTable,
     lever_table: LookupTable,
     xplane_throttle: Option<DataRef>,
+    native_forward: Option<DataRef>,
+    native_forward_last: [Option<f64>; 4],
     joy_avail: Option<DataRef>,
     joy_value: Option<DataRef>,
     calibrated: Option<LookupTable>,
@@ -507,6 +509,8 @@ impl Throttles {
             table: thrust_lever_angle_table(),
             lever_table: lever_3d_table(),
             xplane_throttle: xplm.find("sim/cockpit2/engine/actuators/throttle_jet_rev_ratio"),
+            native_forward: xplm.find("sim/cockpit2/engine/actuators/throttle_ratio"),
+            native_forward_last: [None; 4],
             joy_avail: xplm.find("sim/joystick/joy_mapped_axis_avail"),
             joy_value: xplm.find("sim/joystick/joy_mapped_axis_value"),
             calibrated: None,
@@ -602,11 +606,26 @@ impl Throttles {
             // physical samples, which XP11 may not mirror into native ratios.
             ratio = spread_two_levers(ratio, self.hardware_levers);
         }
+        // XP11 also publishes the ordinary forward handle (not the reverse-inclusive alias).
+        // If no physical sample moved, accept a genuine change of that handle.
+        let mut native = [0f32; 4];
+        let native_count = if crate::xp11_shim::is_xp11() { self.native_forward.map_or(0, |d| xplm.get_vf(d, &mut native)) } else { 0 };
         for i in 0..4 {
+            let old = self.native_forward_last[i];
+            let n = (i < native_count).then_some(native[i] as f64);
+            let forward_move = mapped_axis_moved(&mut self.native_forward_last[i], n);
+            if moved[i].is_none() && ratio[i] >= 0. && old.is_some() && forward_move.is_some() {
+                self.physical_ratio[i] = None;
+                ratio[i] = native[i];
+            }
             if let Some(value) = moved[i] {
                 self.physical_ratio[i] = Some(value);
                 if let Some(d) = self.xplane_throttle {
                     xplm.set_vf_at(d, i, value as f32);
+                }
+                if let Some(d) = self.native_forward.filter(|_| crate::xp11_shim::is_xp11()) {
+                    xplm.set_vf_at(d, i, value as f32);
+                    self.native_forward_last[i] = Some(value);
                 }
             }
             if let Some(active) = self.physical_ratio[i] {
@@ -680,6 +699,11 @@ impl Throttles {
                             r = r.max(0.);
                         }
                         xplm.set_vf_at(d, i, r);
+                    }
+                    if let Some(d) = self.native_forward.filter(|_| crate::xp11_shim::is_xp11()) {
+                        let forward = xplane_for_axis(axis).max(0.) as f32;
+                        xplm.set_vf_at(d, i, forward);
+                        self.native_forward_last[i] = Some(forward as f64);
                     }
                     (axis, tla)
                 }

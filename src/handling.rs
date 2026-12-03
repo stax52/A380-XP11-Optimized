@@ -313,6 +313,8 @@ const AXIS_COPILOT_LEFT_TOE: usize = 70;
 const AXIS_COPILOT_RIGHT_TOE: usize = 71;
 const AXES: usize = 81;
 
+fn xp11_flap_index(ratio: f64) -> f64 { (ratio.clamp(0., 1.) * 4.).round() }
+
 fn native_flap_request_move(last_written: Option<f32>, current: f32) -> Option<f64> {
     let previous = last_written?;
     (current.is_finite() && (current - previous).abs() > 0.04)
@@ -372,7 +374,9 @@ impl Refs {
             parking_brake_ratio: f("sim/cockpit2/controls/parking_brake_ratio"),
             auto_brake_level: f("sim/cockpit2/switches/auto_brake_level"),
             flaprqst: f("sim/flightmodel/controls/flaprqst"),
-            flap_handle_request: f("sim/cockpit2/controls/flap_handle_request_ratio"),
+            flap_handle_request: if crate::xp11_shim::is_xp11() {
+                f("sim/cockpit2/controls/flap_ratio").or_else(|| f("sim/flightmodel/controls/flaprqst"))
+            } else { f("sim/cockpit2/controls/flap_handle_request_ratio") },
             flaprat: f("sim/flightmodel/controls/flaprat"),
             flap2rat: f("sim/flightmodel/controls/flap2rat"),
             flap1_deploy: f("sim/flightmodel2/controls/flap1_deploy_ratio"),
@@ -659,11 +663,15 @@ impl Handling {
         // axis event (e.g. a hardware/profile assignment through a command).
         // The last value *we* wrote is the echo guard. Do not treat the
         // hydraulic surfaces' actual extension as a handle input.
-        if !self.axis_seen[AXIS_FLAPS] {
+        if crate::xp11_shim::is_xp11() || !self.axis_seen[AXIS_FLAPS] {
             if let Some(d) = self.refs.flap_handle_request {
                 if let Some(request) = native_flap_request_move(self.native_flap_written, xplm.get_f(d)) {
                     crate::log(&format!("XP11 controls: native flap handle moved to {request:.3}; sending AXIS_FLAPS_SET"));
-                    self.aspects.handle(vars, "AXIS_FLAPS_SET", aspects::f64_to_pos_32k(request), now());
+                    if crate::xp11_shim::is_xp11() {
+                        vars.write(&self.ids.flaps_handle_index, xp11_flap_index(request));
+                    } else {
+                        self.aspects.handle(vars, "AXIS_FLAPS_SET", aspects::f64_to_pos_32k(request), now());
+                    }
                 }
             }
         }
@@ -735,6 +743,16 @@ impl Handling {
                 1 => ("AXIS_RIGHT_BRAKE_SET", aspects::f64_to_pos_32k(v)),
                 2 => {
                     crate::log(&format!("XP11 controls: physical flap axis moved to {v:.3}; sending AXIS_FLAPS_SET"));
+                    if crate::xp11_shim::is_xp11() {
+                        vars.write(&self.ids.flaps_handle_index, xp11_flap_index(v));
+                        // Mark the displayed position as our own write, not a mouse event.
+                        if let Some(d) = self.flaps_lever.dataref {
+                            let pos = xp11_flap_index(v) / 4.;
+                            xplm.set_f(d, pos as f32);
+                            self.flaps_lever.bridge.placed(pos);
+                        }
+                        continue;
+                    }
                     ("AXIS_FLAPS_SET", aspects::f64_to_pos_32k(v))
                 },
                 // X-Plane's tiller is -1 (left) to 1; MSFS's steering axis
@@ -928,7 +946,7 @@ impl Handling {
         let slat_deg = (read(&ids.left_slats_angle) + read(&ids.right_slats_angle)) / 2.;
         let flap = physics::flap_ratio_for_angle(flap_deg, &physics::ACF_FLAP_DETENT_DEG) as f32;
         let slat = physics::slat_ratio_for_angle(slat_deg) as f32;
-        for d in [r.flaprqst, r.flaprat, r.flap2rat, r.flap1_deploy, r.flap2_deploy]
+        for d in [r.flaprat, r.flap2rat, r.flap1_deploy, r.flap2_deploy]
             .into_iter()
             .flatten()
         {
@@ -937,11 +955,11 @@ impl Handling {
         // Requested lever position is not the hydraulic flap extension.
         // Publishing the actual surface here erased XP11 hardware requests
         // before the next input tick and hid the controlling axis movement.
-        if let Some(d) = r.flap_handle_request {
-            let requested = (read(&ids.flaps_handle_index) / 4.).clamp(0., 1.) as f32;
+        let requested = (read(&ids.flaps_handle_index) / 4.).clamp(0., 1.) as f32;
+        for d in [r.flap_handle_request, r.flaprqst].into_iter().flatten() {
             xplm.set_f(d, requested);
-            self.native_flap_written = Some(requested);
         }
+        self.native_flap_written = Some(requested);
         for d in [r.slatrat, r.slat1_deploy, r.slat2_deploy].into_iter().flatten() {
             xplm.set_f(d, slat);
         }
@@ -1003,6 +1021,13 @@ impl Handling {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn xp11_continuous_flap_axis_selects_all_five_detents() {
+        for (v, index) in [(0.,0.),(0.24,1.),(0.38,2.),(0.72,3.),(1.,4.)] {
+            assert_eq!(xp11_flap_index(v), index);
+        }
+    }
 
     #[test]
     fn native_flap_handle_accepts_only_external_changes_not_our_own_echo() {

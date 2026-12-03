@@ -55,6 +55,7 @@ pub struct CockpitLevers {
     sticks: [Cockpit; 2],
     speedbrake: Cockpit,
     xplane_speedbrake: Option<DataRef>,
+    legacy_speedbrake: Option<DataRef>,
     speedbrake_axis_avail: Option<DataRef>,
     speedbrake_axis_value: Option<DataRef>,
     last_speedbrake_axis: Option<f64>,
@@ -72,6 +73,7 @@ impl CockpitLevers {
             sticks: [Cockpit::new(STICK_X), Cockpit::new(STICK_Y)],
             speedbrake: Cockpit::new(SPEEDBRAKE),
             xplane_speedbrake: xplm.find("sim/cockpit2/controls/speedbrake_ratio"),
+            legacy_speedbrake: if crate::xp11_shim::is_xp11() { xplm.find("sim/flightmodel/controls/sbrkrqst") } else { None },
             speedbrake_axis_avail: xplm.find("sim/joystick/joy_mapped_axis_avail"),
             speedbrake_axis_value: xplm.find("sim/joystick/joy_mapped_axis_value"),
             last_speedbrake_axis: None,
@@ -80,7 +82,7 @@ impl CockpitLevers {
         }
     }
 
-    pub fn update(&mut self, vars: &mut Vars, xplm: &Xplm) {
+    pub fn update(&mut self, vars: &mut Vars, xplm: &Xplm) -> Option<f64> {
         self.ticks = self.ticks.wrapping_add(1);
         let look = self.ticks % 60 == 1;
         let stick = [vars.read(&self.stick_x), vars.read(&self.stick_y)];
@@ -122,25 +124,22 @@ impl CockpitLevers {
             _ => None,
         }};
         if self.ticks % 300 == 1 { crate::log(&format!("XP11 controls: speedbrake physical assignment={direct:?}, moved={physical_move:?}")); }
-        if !(look || self.speedbrake.dataref.is_some()) {
-            if let (Some(d), Some(ratio)) = (self.xplane_speedbrake, physical_move) {
+        let dragged = if look || self.speedbrake.dataref.is_some() { self.speedbrake.moved(xplm) } else { None };
+        let request = physical_move.or_else(|| dragged.map(|v| xplane_speedbrake_for_lever(v as f64)));
+        if let Some(ratio) = request {
+            for d in [self.xplane_speedbrake, self.legacy_speedbrake].into_iter().flatten() {
                 xplm.set_f(d, ratio as f32);
             }
-            return;
+            let (armed, handle) = crate::prim::SimReadings::spoilers_from_xplane(ratio);
+            self.speedbrake.write(xplm, speedbrake_fraction(armed, handle) as f32);
+            return Some(ratio);
         }
-        let dragged = self.speedbrake.moved(xplm);
-        if let Some(dragged) = dragged.filter(|_| physical_move.is_none()) {
-            if let Some(d) = self.xplane_speedbrake {
-                xplm.set_f(d, xplane_speedbrake_for_lever(dragged as f64) as f32);
-            }
-            return;
+        let native = self.legacy_speedbrake.or(self.xplane_speedbrake).map(|d| xplm.get_f(d) as f64);
+        if look || self.speedbrake.dataref.is_some() {
+            let armed = vars.read(&self.armed) != 0.;
+            self.speedbrake.write(xplm, speedbrake_fraction(armed, vars.read(&self.handle)) as f32);
         }
-        if let (Some(d), Some(ratio)) = (self.xplane_speedbrake, physical_move) {
-            crate::log(&format!("XP11 controls: physical speedbrake axis moved to {ratio:.3}; writing native handle"));
-            xplm.set_f(d, ratio as f32);
-        }
-        let armed = vars.read(&self.armed) != 0.;
-        self.speedbrake.write(xplm, speedbrake_fraction(armed, vars.read(&self.handle)) as f32);
+        if crate::xp11_shim::is_xp11() { native } else { None }
     }
 }
 
