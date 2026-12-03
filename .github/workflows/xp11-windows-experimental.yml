@@ -60,9 +60,9 @@ jobs:
           Copy-Item target/x86_64-pc-windows-gnu/release/fbw_a380_systems.dll out/win.xpl
           $hash = (Get-FileHash out/win.xpl -Algorithm SHA256).Hash
           "SHA256: $hash" | Set-Content out/SHA256.txt
-          "Experimental v0.7 XP11 native-request candidate: XP11 flap_ratio, separate request and deployment, native throttle and speedbrake request fallback, raw slot trace. Keep your confirmed working suspension ACF. Not simulator validated. Source commit: $env:GITHUB_SHA. Test only in a separate matching aircraft copy; not simulator validated." | Set-Content out/README.txt
+          "Experimental v0.8 XP11 axis-validity candidate: reject negative raw readings and ignore invalid duplicates. Live joystick input must be available; no guarantee of restoring a device that returns no movement. Keep your confirmed working suspension ACF. Not simulator validated. Source commit: $env:GITHUB_SHA. Test only in a separate matching aircraft copy; not simulator validated." | Set-Content out/README.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: xp11-v07-native-requests-win
+          name: xp11-v08-axis-validity-win
           path: a380/out/*
           if-no-files-found: error

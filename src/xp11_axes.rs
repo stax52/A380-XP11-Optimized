@@ -4,20 +4,23 @@ use crate::xp::Xplm;
 const N: usize = 500;
 
 fn calibrated(raw: f32, lo: f32, hi: f32, reverse: i32) -> Option<f64> {
-    if !raw.is_finite() || !lo.is_finite() || !hi.is_finite() || hi - lo < 1e-5 {
+    // XP11 11.55 log: stale assigned slots read -0.01, outside the raw
+    // joystick ratio domain. Never turn that into a valid idle input.
+    if !raw.is_finite() || raw < 0. || !lo.is_finite() || !hi.is_finite() || hi - lo < 1e-5 {
         return None;
     }
     let ratio = ((raw - lo) / (hi - lo)).clamp(0., 1.) as f64;
     Some(if reverse != 0 { 1. - ratio } else { ratio })
 }
 
-/// A unique assignment identifies the actual calibrated USB axis. Duplicate
-/// assignments are ambiguous: leave them to X-Plane's processed mapping.
-/// Do not infer an assignment from the value of an unassigned slot.
-fn unique_slot(assignments: &[i32], function: usize) -> Option<usize> {
-    let mut matches = assignments.iter().enumerate().filter(|(_, a)| **a == function as i32);
-    let (i, _) = matches.next()?;
-    matches.next().is_none().then_some(i)
+/// Discard unavailable/unusable physical readings BEFORE considering ambiguity.
+/// Two genuinely usable axes remain ambiguous; do not pick one arbitrarily.
+fn active_axis(assignments: &[i32], raw: &[f32], min: &[f32], max: &[f32], reversed: &[i32], function: usize) -> Option<f64> {
+    let mut matches = assignments.iter().enumerate()
+        .filter(|(_, a)| **a == function as i32)
+        .filter_map(|(i, _)| calibrated(raw[i], min[i], max[i], reversed[i]));
+    let value = matches.next()?;
+    matches.next().is_none().then_some(value)
 }
 
 pub(crate) fn read<const M: usize>(xplm: &Xplm, functions: [usize; M]) -> [Option<f64>; M] {
@@ -36,9 +39,7 @@ pub(crate) fn read<const M: usize>(xplm: &Xplm, functions: [usize; M]) -> [Optio
         .min(xplm.get_vf(hi, &mut max)).min(xplm.get_vi(rev, &mut reversed));
     if functions.as_slice() == [4, 20, 21, 22, 23] { trace(&assignments[..n], &raw[..n]); }
     for (i, function) in functions.into_iter().enumerate() {
-        if let Some(j) = unique_slot(&assignments[..n], function) {
-            out[i] = calibrated(raw[j], min[j], max[j], reversed[j]);
-        }
+        out[i] = active_axis(&assignments[..n], &raw[..n], &min[..n], &max[..n], &reversed[..n], function);
     }
     out
 }
@@ -71,12 +72,23 @@ mod tests {
         assert_eq!(calibrated(f32::NAN, 0., 1., 0), None);
     }
     #[test]
-    fn resolves_actual_physical_slots_not_function_indices() {
-        let a = [3, 0, 4, 11, 14, 2, 20, 20];
-        assert_eq!(unique_slot(&a, 4), Some(2));
-        assert_eq!(unique_slot(&a, 11), Some(3));
-        assert_eq!(unique_slot(&a, 14), Some(4));
-        assert_eq!(unique_slot(&a, 20), None);
-        assert_eq!(unique_slot(&a, 21), None);
+    fn rejects_log_recorded_unavailable_slots_instead_of_clamping_to_idle() {
+        let a = [4, 11, 14, 4];
+        let raw = [-0.01; 4];
+        for f in [4, 11, 14] {
+            assert_eq!(active_axis(&a, &raw, &[0.;4], &[1.;4], &[0;4], f), None);
+        }
+    }
+
+    #[test]
+    fn stale_duplicate_does_not_mask_a_live_throttle() {
+        let a = [3, 4, 11, 14, 4, 20, 20];
+        let raw = [0.5, -0.01, 0.25, 0.75, 0.5, 0.3, 0.4];
+        let read = |function| active_axis(&a, &raw, &[0.;7], &[1.;7], &[0;7], function);
+        assert_eq!(read(4), Some(0.5));
+        assert_eq!(read(11), Some(0.25));
+        assert_eq!(read(14), Some(0.75));
+        assert_eq!(read(20), None);
+        assert_eq!(read(21), None);
     }
 }
