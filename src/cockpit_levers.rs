@@ -103,7 +103,10 @@ impl CockpitLevers {
         // plugin owns the control surfaces. Read the mapped physical axis
         // directly and mirror only *movement* onto the native handle, which
         // the PRIM computers read on their next tick.
-        let physical_move = match (self.speedbrake_axis_avail, self.speedbrake_axis_value) {
+        let [direct] = crate::xp11_axes::read(xplm, [AXIS_SPEEDBRAKES]);
+        let physical_move = if direct.is_some() {
+            moved_axis(&mut self.last_speedbrake_axis, direct)
+        } else { match (self.speedbrake_axis_avail, self.speedbrake_axis_value) {
             (Some(a), Some(v)) => {
                 let mut avail = [0 as std::os::raw::c_int; AXIS_SPEEDBRAKES + 1];
                 let mut raw = [0f32; AXIS_SPEEDBRAKES + 1];
@@ -117,14 +120,16 @@ impl CockpitLevers {
                 }
             }
             _ => None,
-        };
+        }};
+        if self.ticks % 300 == 1 { crate::log(&format!("XP11 controls: speedbrake physical assignment={direct:?}, moved={physical_move:?}")); }
         if !(look || self.speedbrake.dataref.is_some()) {
             if let (Some(d), Some(ratio)) = (self.xplane_speedbrake, physical_move) {
                 xplm.set_f(d, ratio as f32);
             }
             return;
         }
-        if let Some(dragged) = self.speedbrake.moved(xplm) {
+        let dragged = self.speedbrake.moved(xplm);
+        if let Some(dragged) = dragged.filter(|_| physical_move.is_none()) {
             if let Some(d) = self.xplane_speedbrake {
                 xplm.set_f(d, xplane_speedbrake_for_lever(dragged as f64) as f32);
             }

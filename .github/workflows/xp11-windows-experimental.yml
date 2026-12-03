@@ -47,6 +47,7 @@ jobs:
           cargo test --locked --target x86_64-pc-windows-gnu --features js,native-displays --lib throttle::tests
           cargo test --locked --target x86_64-pc-windows-gnu --features js,native-displays --lib cockpit_levers::tests
           cargo test --locked --target x86_64-pc-windows-gnu --features js,native-displays --lib handling::tests
+          cargo test --locked --target x86_64-pc-windows-gnu --features js,native-displays --lib xp11_axes::tests
       - name: Build v1.0.5 plugin with native display support
         shell: msys2 {0}
         working-directory: a380
@@ -59,9 +60,9 @@ jobs:
           Copy-Item target/x86_64-pc-windows-gnu/release/fbw_a380_systems.dll out/win.xpl
           $hash = (Get-FileHash out/win.xpl -Algorithm SHA256).Hash
           "SHA256: $hash" | Set-Content out/SHA256.txt
-          "Experimental v0.5 XP11 hardware-controls candidate: retain working v0.4 additive thrust, native displays and mouse guard; drive thrust from moving XP11 mapped axes, distinguish requested flap handle from extension, sample speedbrake before PRIM. Landing gear geometry not modified. Not simulator validated. Source commit: $env:GITHUB_SHA. Test only in a separate matching aircraft copy; not simulator validated." | Set-Content out/README.txt
+          "Experimental v0.6 XP11 physical-axis candidate: calibrated raw joystick assignments independent of mapped availability; retain working v0.4 thrust, native displays and mouse guard. Landing gear geometry not modified. Not simulator validated. Source commit: $env:GITHUB_SHA. Test only in a separate matching aircraft copy; not simulator validated." | Set-Content out/README.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: xp11-v05-hardware-controls-win
+          name: xp11-v06-physical-axis-win
           path: a380/out/*
           if-no-files-found: error

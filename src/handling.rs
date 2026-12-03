@@ -689,15 +689,18 @@ impl Handling {
     }
 
     fn read_axes(&mut self, vars: &mut Vars, xplm: &Xplm) {
-        let (Some(avail_ref), Some(value_ref)) = (self.refs.joy_avail, self.refs.joy_value) else { return };
         let mut avail = [0 as c_int; AXES];
         let mut value = [0f32; AXES];
-        xplm.get_vi(avail_ref, &mut avail);
-        xplm.get_vf(value_ref, &mut value);
+        if let (Some(a), Some(v)) = (self.refs.joy_avail, self.refs.joy_value) {
+            xplm.get_vi(a, &mut avail);
+            xplm.get_vf(v, &mut value);
+        }
+        let [physical_flap] = crate::xp11_axes::read(xplm, [AXIS_FLAPS]);
+        if let Some(v) = physical_flap { avail[AXIS_FLAPS] = 1; value[AXIS_FLAPS] = v as f32; }
         crate::latch_axes(&mut self.axis_seen, &avail);
         if self.ticks % 300 == 1 {
             crate::log(&format!(
-                "XP11 controls: flaps axis mapped={} raw={:.3}, remembered={} (input events require physical movement)",
+                "XP11 controls: flaps axis mapped={} raw={:.3}, remembered={}, physical={physical_flap:?} (input events require physical movement)",
                 avail[AXIS_FLAPS] != 0, value[AXIS_FLAPS], self.axis_seen[AXIS_FLAPS]
             ));
         }
@@ -710,7 +713,7 @@ impl Handling {
         let readings = [
             either(axis(AXIS_LEFT_TOE), axis(AXIS_COPILOT_LEFT_TOE)),
             either(axis(AXIS_RIGHT_TOE), axis(AXIS_COPILOT_RIGHT_TOE)),
-            axis(AXIS_FLAPS),
+            physical_flap.or_else(|| axis(AXIS_FLAPS)),
             axis(AXIS_TILLER),
             axis(AXIS_YAW),
         ];

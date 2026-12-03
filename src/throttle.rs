@@ -566,12 +566,20 @@ impl Throttles {
         let mut generic_raw: Option<f64> = None;
         let mut generic_axis_present = false;
         let mut moved = [None; 4];
-        if let Some(d) = self.joy_avail {
+        let direct = crate::xp11_axes::read(xplm, [4, 20, 21, 22, 23]);
+        {
             let mut avail = [0 as std::os::raw::c_int; AXIS_THROTTLE_1 + 4];
-            xplm.get_vi(d, &mut avail);
+            if let Some(d) = self.joy_avail { xplm.get_vi(d, &mut avail); }
+            for (j, function) in [4, 20, 21, 22, 23].into_iter().enumerate() {
+                if let Some(v) = direct[j] { raw_axes[function] = v as f32; avail[function] = 1; }
+            }
             generic_axis_present = avail[AXIS_THROTTLE_GENERIC] != 0;
-            crate::latch_axes(&mut self.hardware_levers, &avail[AXIS_THROTTLE_1..]);
-            if self.hardware_levers.iter().any(|&v| v) {
+            if crate::xp11_shim::is_xp11() {
+                self.hardware_levers = std::array::from_fn(|i| avail[AXIS_THROTTLE_1 + i] != 0);
+            } else {
+                crate::latch_axes(&mut self.hardware_levers, &avail[AXIS_THROTTLE_1..]);
+            }
+            if !generic_axis_present && self.hardware_levers.iter().any(|&v| v) {
                 let mut individual = [None; 4];
                 for i in 0..4 {
                     let current = (avail[AXIS_THROTTLE_1 + i] != 0).then_some(raw_axes[AXIS_THROTTLE_1 + i] as f64);
@@ -614,7 +622,7 @@ impl Throttles {
         if self.trace_s >= 8.0 {
             self.trace_s = 0.;
             crate::log(&format!(
-                "XP11 controls: throttle generic mapped={} raw={:.3} selected={:?}; individual axes={:?}, effective ratios={ratio:?}, direct={:?}",
+                "XP11 controls: throttle generic mapped={} raw={:.3} selected={:?}; individual axes={:?}, effective ratios={ratio:?}, physical assignments={direct:?}, direct={:?}",
                 generic_axis_present, raw_axes[AXIS_THROTTLE_GENERIC], generic_raw, self.hardware_levers, self.physical_ratio
             ));
         }
@@ -655,6 +663,8 @@ impl Throttles {
                 }
             }
 
+            // A confirmed physical move wins over a stale cockpit-animation echo.
+            if moved[i].is_some() { angle = None; }
             let dragged = angle.is_some();
             if dragged {
                 self.toga_latch = None;

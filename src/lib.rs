@@ -106,6 +106,7 @@ mod cabin_option;
 mod flight_deck_view;
 mod xp11_audio;
 mod xp11_shim;
+mod xp11_axes;
 mod light_spills;
 mod panel;
 mod study;
@@ -3991,7 +3992,7 @@ pub unsafe extern "C" fn XPluginStart(
     let xplm_ref = &raw mut XPLM;
     *xplm_ref = Some(xplm);
     diag::start();
-    log("XP11 compatibility candidate v0.4-additive-force-20261202 (thrust through plugin forces when native engine is silent)");
+    log("XP11 compatibility candidate v0.6-physical-axis-20261203 (v0.4 thrust retained; calibrated physical quadrant input)");
     log(&format!("starting on {} {}, X-Plane at {:?}", std::env::consts::OS, std::env::consts::ARCH, xp::system_path()));
     #[cfg(feature = "js")]
     browser_screens::prepare_chromium();
