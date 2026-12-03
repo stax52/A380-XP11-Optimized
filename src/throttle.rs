@@ -554,9 +554,7 @@ impl Throttles {
     /// and moves X-Plane's throttle to match.
     pub fn update(&mut self, xplm: &Xplm, delta: f64) -> Levers {
         let mut ratio = [0f32; 4];
-        if let Some(d) = self.xplane_throttle {
-            xplm.get_vf(d, &mut ratio);
-        }
+        let signed_count = self.xplane_throttle.map_or(0, |d| xplm.get_vf(d, &mut ratio));
         let (generation, calibration) = shared(|s| (s.generation, s.calibration));
         if generation != self.generation {
             self.generation = generation;
@@ -564,9 +562,7 @@ impl Throttles {
             self.calibrated = calibration.table().ok();
         }
         let mut raw_axes = [0f32; AXIS_THROTTLE_1 + 4];
-        if let Some(d) = self.joy_value {
-            xplm.get_vf(d, &mut raw_axes);
-        }
+        let mapped_count = self.joy_value.map_or(0, |d| xplm.get_vf(d, &mut raw_axes));
         let mut generic_raw: Option<f64> = None;
         let mut generic_axis_present = false;
         let mut moved = [None; 4];
@@ -574,8 +570,21 @@ impl Throttles {
         {
             let mut avail = [0 as std::os::raw::c_int; AXIS_THROTTLE_1 + 4];
             if let Some(d) = self.joy_avail { xplm.get_vi(d, &mut avail); }
+            // Raw USB position is not a semantic thrust command. XP11 already
+            // applies axis direction and response curves to its mapped values.
+            // In v0.8 the raw fallback overwrote even a valid mapped throttle,
+            // reversing forward thrust on a Saitek quadrant with stock settings.
+            // Prefer the mapped value; if it is absent, keep the native actuator
+            // path authoritative. Raw is a last resort only if neither exists.
+            let xp11 = crate::xp11_shim::is_xp11();
+            let native_available = signed_count > 0 || (xp11 && self.native_forward.is_some());
             for (j, function) in [4, 20, 21, 22, 23].into_iter().enumerate() {
-                if let Some(v) = direct[j] { raw_axes[function] = v as f32; avail[function] = 1; }
+                if xp11 {
+                    let mapped = (avail[function] != 0 && function < mapped_count).then_some(raw_axes[function] as f64);
+                    let chosen = xp11_throttle_sample(mapped, direct[j], native_available);
+                    avail[function] = chosen.is_some() as std::os::raw::c_int;
+                    if let Some(v) = chosen { raw_axes[function] = v as f32; }
+                } else if let Some(v) = direct[j] { raw_axes[function] = v as f32; avail[function] = 1; }
             }
             generic_axis_present = avail[AXIS_THROTTLE_GENERIC] != 0;
             if crate::xp11_shim::is_xp11() {
@@ -629,7 +638,13 @@ impl Throttles {
                 }
             }
             if let Some(active) = self.physical_ratio[i] {
-                ratio[i] = active as f32;
+                // Native signed reverse and the reverse-button path remain
+                // authoritative; a forward axis must not mask a reverse demand.
+                if !crate::xp11_shim::is_xp11() || ratio[i] >= 0. {
+                    ratio[i] = active as f32;
+                }
+            } else if crate::xp11_shim::is_xp11() && i >= signed_count && i < native_count {
+                ratio[i] = native[i];
             }
         }
         let raw = if let Some(raw) = generic_raw {
@@ -770,6 +785,14 @@ impl Drop for Throttles {
 const AXIS_THROTTLE_GENERIC: usize = 4;
 const AXIS_THROTTLE_1: usize = 20;
 
+/// Prefer simulator-processed, forward-positive demand over the raw USB
+/// position. If no mapped sample is published, the native actuator path
+/// handles the direction; never infer polarity from a raw axis in that case.
+fn xp11_throttle_sample(mapped: Option<f64>, raw: Option<f64>, native_available: bool) -> Option<f64> {
+    mapped.filter(|v| v.is_finite() && (0. ..=1.).contains(v))
+        .or_else(|| if native_available { None } else { raw.filter(|v| v.is_finite() && (0. ..=1.).contains(v)) })
+}
+
 /// An XP11 mapped axis is input only once the hardware has actually moved.
 /// The first reading, stale startup values and absent assignments are not
 /// commands. NaN/inf samples must never reach the FADEC.
@@ -896,6 +919,20 @@ mod tests {
         assert_eq!(spread_moved_levers([Some(0.3), None, None, None], [true, true, false, false]), [Some(0.3), Some(0.3), None, None]);
         assert_eq!(spread_moved_levers([None, Some(0.8), None, None], [true, true, false, false]), [None, None, Some(0.8), Some(0.8)]);
         assert_eq!(spread_moved_levers([None, None, Some(0.4), None], [true; 4]), [None, None, Some(0.4), None]);
+    }
+
+    #[test]
+    fn xp11_throttle_uses_processed_direction_instead_of_opposite_raw_position() {
+        let table = thrust_lever_angle_table();
+        for (processed, raw, expected) in [(0., 1., TLA_IDLE), (1., 0., TLA_TOGA)] {
+            let sample = xp11_throttle_sample(Some(processed), Some(raw), true).unwrap();
+            assert_eq!(sample, processed);
+            assert!(close(angle_for_axis(&table, axis_for_xplane(sample), true), expected));
+        }
+        assert_eq!(xp11_throttle_sample(None, Some(0.8), true), None);
+        assert_eq!(xp11_throttle_sample(Some(f64::NAN), Some(0.8), true), None);
+        assert_eq!(xp11_throttle_sample(None, Some(0.8), false), Some(0.8));
+        assert!(close(angle_for_axis(&table, axis_for_xplane(-1.), true), TLA_REVERSE));
     }
 
     #[test]

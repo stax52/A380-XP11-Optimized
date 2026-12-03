@@ -3995,7 +3995,7 @@ pub unsafe extern "C" fn XPluginStart(
     let xplm_ref = &raw mut XPLM;
     *xplm_ref = Some(xplm);
     diag::start();
-    log("XP11 compatibility candidate v0.8-axis-validity-20261203 (reject invalid raw slots before resolving duplicates)");
+    log("XP11 compatibility candidate v0.9-throttle-direction-20261203 (prefer processed throttle over raw USB position)");
     log(&format!("starting on {} {}, X-Plane at {:?}", std::env::consts::OS, std::env::consts::ARCH, xp::system_path()));
     #[cfg(feature = "js")]
     browser_screens::prepare_chromium();
