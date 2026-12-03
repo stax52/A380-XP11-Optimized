@@ -479,7 +479,11 @@ pub struct Throttles {
     hardware_levers: [bool; 4],
     /// XP11's generic Throttle assignment (axis function 4), common on
     /// Saitek quadrants, is separate from Throttle 1..4 (functions 20..23).
-    generic_waking: crate::WakingAxis,
+    /// Previous processed XP11 axis samples: generic, then engines 1..4.
+    mapped_last: [Option<f64>; 5],
+    /// Only physical movement arms an axis. Mouse drags disarm that lever
+    /// until the corresponding hardware axis moves again (last input wins).
+    physical_ratio: [Option<f64>; 4],
     lever_waking: [crate::WakingAxis; 4],
     levers: [Cockpit; 4],
     reversers: [Cockpit; 2],
@@ -521,7 +525,8 @@ impl Throttles {
             calibration: Calibration::default(),
             generation: u64::MAX,
             hardware_levers: [false; 4],
-            generic_waking: crate::WakingAxis::default(),
+            mapped_last: [None; 5],
+            physical_ratio: [None; 4],
             lever_waking: [crate::WakingAxis::default(); 4],
             levers: [
                 Cockpit::new("fbw/cockpit/throttle_lever_1"),
@@ -560,23 +565,45 @@ impl Throttles {
         }
         let mut generic_raw: Option<f64> = None;
         let mut generic_axis_present = false;
+        let mut moved = [None; 4];
         if let Some(d) = self.joy_avail {
             let mut avail = [0 as std::os::raw::c_int; AXIS_THROTTLE_1 + 4];
             xplm.get_vi(d, &mut avail);
             generic_axis_present = avail[AXIS_THROTTLE_GENERIC] != 0;
             crate::latch_axes(&mut self.hardware_levers, &avail[AXIS_THROTTLE_1..]);
-            // The generic Throttle axis is not a Throttle 1 axis in X-Plane's
-            // documented assignments. Read it explicitly if no per-engine
-            // assignment exists, retaining the native ratio until the pilot
-            // actually moves the quadrant after aircraft loading.
-            if !self.hardware_levers.iter().any(|&h| h) && avail[AXIS_THROTTLE_GENERIC] != 0 {
-                let raw = raw_axes[AXIS_THROTTLE_GENERIC] as f64;
-                if raw.is_finite() && self.generic_waking.woken(raw) {
-                    generic_raw = Some(raw.clamp(0., 1.));
+            if self.hardware_levers.iter().any(|&v| v) {
+                let mut individual = [None; 4];
+                for i in 0..4 {
+                    let current = (avail[AXIS_THROTTLE_1 + i] != 0).then_some(raw_axes[AXIS_THROTTLE_1 + i] as f64);
+                    individual[i] = mapped_axis_moved(&mut self.mapped_last[i + 1], current);
+                }
+                moved = spread_moved_levers(individual, self.hardware_levers);
+                mapped_axis_moved(&mut self.mapped_last[0], None);
+            } else {
+                // X-Plane's generic Throttle (4), common on a Saitek
+                // quadrant, is not one of the per-engine assignments (20-23).
+                generic_raw = generic_axis_present.then_some(raw_axes[AXIS_THROTTLE_GENERIC] as f64).filter(|v| v.is_finite());
+                if let Some(raw) = mapped_axis_moved(&mut self.mapped_last[0], generic_raw) {
+                    moved = [Some(raw); 4];
+                }
+                for last in &mut self.mapped_last[1..] {
+                    mapped_axis_moved(last, None);
                 }
             }
+            // Keep the native two-axis split before applying the direct
+            // physical samples, which XP11 may not mirror into native ratios.
             ratio = spread_two_levers(ratio, self.hardware_levers);
-            ratio = spread_generic_throttle(ratio, self.hardware_levers, generic_raw);
+        }
+        for i in 0..4 {
+            if let Some(value) = moved[i] {
+                self.physical_ratio[i] = Some(value);
+                if let Some(d) = self.xplane_throttle {
+                    xplm.set_vf_at(d, i, value as f32);
+                }
+            }
+            if let Some(active) = self.physical_ratio[i] {
+                ratio[i] = active as f32;
+            }
         }
         let raw = if let Some(raw) = generic_raw {
             [Some(raw); 4]
@@ -587,8 +614,8 @@ impl Throttles {
         if self.trace_s >= 8.0 {
             self.trace_s = 0.;
             crate::log(&format!(
-                "XP11 controls: throttle generic mapped={} raw={:.3} selected={:?}; individual axes={:?}, native ratios={ratio:?}",
-                generic_axis_present, raw_axes[AXIS_THROTTLE_GENERIC], generic_raw, self.hardware_levers
+                "XP11 controls: throttle generic mapped={} raw={:.3} selected={:?}; individual axes={:?}, effective ratios={ratio:?}, direct={:?}",
+                generic_axis_present, raw_axes[AXIS_THROTTLE_GENERIC], generic_raw, self.hardware_levers, self.physical_ratio
             ));
         }
         let reverse = REVERSE_TOGGLED.load(Ordering::Relaxed) | REVERSE_HELD.load(Ordering::Relaxed);
@@ -631,6 +658,7 @@ impl Throttles {
             let dragged = angle.is_some();
             if dragged {
                 self.toga_latch = None;
+                self.physical_ratio[i] = None;
             }
             let (axis, tla) = match angle {
                 Some(a) => {
@@ -647,7 +675,7 @@ impl Throttles {
                 }
                 None if toga && reverse & (1 << i) == 0 => ((TOGA_LO + TOGA_HI) / 2., TLA_TOGA),
                 None => match (&self.calibrated, raw[i]) {
-                    (Some(table), Some(r)) if self.calibration.enabled && (self.calibration.reverse_on_axis || ratio[i] >= -0.01 || !HAS_REVERSER[i]) => {
+                    (Some(table), Some(r)) if self.calibration.enabled && self.physical_ratio[i].is_some() && (self.calibration.reverse_on_axis || ratio[i] >= -0.01 || !HAS_REVERSER[i]) => {
                         if self.lever_waking[i].woken(r) {
                             let axis = self.calibration.axis(r);
                             (axis, angle_for_axis(table, axis, HAS_REVERSER[i]))
@@ -668,7 +696,7 @@ impl Throttles {
             } else {
                 (axis, tla)
             };
-            let source = if dragged { "cockpit drag" } else if toga && reverse & (1 << i) == 0 { "TOGA latch" } else { "hardware" };
+            let source = if dragged { "cockpit drag" } else if toga && reverse & (1 << i) == 0 { "TOGA latch" } else if self.physical_ratio[i].is_some() { "mapped joystick" } else { "native throttle" };
             self.source_quiet[i] -= delta;
             if source != self.source[i] && self.source_quiet[i] <= 0. {
                 // A mouse drag alternates drag/hardware every tick; one line per 2 s is enough.
@@ -707,6 +735,32 @@ impl Drop for Throttles {
 /// X-Plane's axis-assignment function 4: generic throttle, not Throttle 1.
 const AXIS_THROTTLE_GENERIC: usize = 4;
 const AXIS_THROTTLE_1: usize = 20;
+
+/// An XP11 mapped axis is input only once the hardware has actually moved.
+/// The first reading, stale startup values and absent assignments are not
+/// commands. NaN/inf samples must never reach the FADEC.
+fn mapped_axis_moved(previous: &mut Option<f64>, current: Option<f64>) -> Option<f64> {
+    let Some(value) = current.filter(|v| v.is_finite()) else {
+        *previous = None;
+        return None;
+    };
+    let value = value.clamp(0., 1.);
+    let changed = previous.is_some_and(|last| (last - value).abs() > 1e-4);
+    *previous = Some(value);
+    changed.then_some(value)
+}
+
+/// Two physical throttles are paired 1+2 and 3+4; an individual assigned
+/// throttle feeds the remaining unassigned engines as in the existing mapper.
+fn spread_moved_levers(moved: [Option<f64>; 4], assigned: [bool; 4]) -> [Option<f64>; 4] {
+    match assigned {
+        [true, true, false, false] => [moved[0], moved[0], moved[1], moved[1]],
+        _ => {
+            let first = assigned.iter().position(|&a| a);
+            std::array::from_fn(|i| if assigned[i] { moved[i] } else { first.and_then(|j| moved[j]) })
+        }
+    }
+}
 
 fn spread_generic_throttle(ratio: [f32; 4], hardware: [bool; 4], generic: Option<f64>) -> [f32; 4] {
     match (hardware.iter().any(|&h| h), generic) {
@@ -789,6 +843,25 @@ mod tests {
         let t = thrust_lever_angle_table();
         assert!(close(angle_for_axis(&t, -1.0, false), TLA_IDLE));
         assert!(close(angle_for_axis(&t, -1.0, true), TLA_REVERSE));
+    }
+
+    #[test]
+    fn physical_axis_requires_movement_and_ignores_invalid_samples() {
+        let mut last = None;
+        assert_eq!(mapped_axis_moved(&mut last, Some(0.7)), None);
+        assert_eq!(mapped_axis_moved(&mut last, Some(0.7)), None);
+        assert_eq!(mapped_axis_moved(&mut last, Some(0.9)), Some(0.9));
+        assert_eq!(mapped_axis_moved(&mut last, Some(f64::NAN)), None);
+        assert_eq!(mapped_axis_moved(&mut last, Some(0.2)), None);
+        assert_eq!(mapped_axis_moved(&mut last, Some(0.6)), Some(0.6));
+    }
+
+    #[test]
+    fn physical_throttle_mapping_covers_saitek_and_two_axis_pairs() {
+        assert_eq!(spread_moved_levers([Some(0.3), None, None, None], [true, false, false, false]), [Some(0.3); 4]);
+        assert_eq!(spread_moved_levers([Some(0.3), None, None, None], [true, true, false, false]), [Some(0.3), Some(0.3), None, None]);
+        assert_eq!(spread_moved_levers([None, Some(0.8), None, None], [true, true, false, false]), [None, None, Some(0.8), Some(0.8)]);
+        assert_eq!(spread_moved_levers([None, None, Some(0.4), None], [true; 4]), [None, None, Some(0.4), None]);
     }
 
     #[test]

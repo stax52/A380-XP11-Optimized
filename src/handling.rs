@@ -313,6 +313,12 @@ const AXIS_COPILOT_LEFT_TOE: usize = 70;
 const AXIS_COPILOT_RIGHT_TOE: usize = 71;
 const AXES: usize = 81;
 
+fn native_flap_request_move(last_written: Option<f32>, current: f32) -> Option<f64> {
+    let previous = last_written?;
+    (current.is_finite() && (current - previous).abs() > 0.04)
+        .then_some(current.clamp(0., 1.) as f64)
+}
+
 struct Refs {
     joy_avail: Option<DataRef>,
     joy_value: Option<DataRef>,
@@ -466,6 +472,9 @@ pub struct Handling {
     /// brake, right toe brake, flaps, tiller, yaw (rudder pedals, W99).
     axes: [Option<f64>; 5],
     axis_seen: [bool; AXES],
+    /// Last position our systems wrote to the native flap handle, so a
+    /// physical axis changing it can be distinguished from our own echo.
+    native_flap_written: Option<f32>,
     yaw_waking: crate::WakingAxis,
     flaps_lever: Lever,
     gear_lever: Lever,
@@ -557,6 +566,7 @@ impl Handling {
             registered: Vec::new(),
             axes: [None; 5],
             axis_seen: [false; AXES],
+            native_flap_written: None,
             yaw_waking: crate::WakingAxis::default(),
             flaps_lever: Lever::new("fbw/cockpit/flaps_lever"),
             gear_lever: Lever::new("fbw/cockpit/lever_landing_gear"),
@@ -645,6 +655,18 @@ impl Handling {
         }
 
         self.read_axes(vars, xplm);
+        // XP11 can drive its stock flap handle without publishing a mapped
+        // axis event (e.g. a hardware/profile assignment through a command).
+        // The last value *we* wrote is the echo guard. Do not treat the
+        // hydraulic surfaces' actual extension as a handle input.
+        if !self.axis_seen[AXIS_FLAPS] {
+            if let Some(d) = self.refs.flap_handle_request {
+                if let Some(request) = native_flap_request_move(self.native_flap_written, xplm.get_f(d)) {
+                    crate::log(&format!("XP11 controls: native flap handle moved to {request:.3}; sending AXIS_FLAPS_SET"));
+                    self.aspects.handle(vars, "AXIS_FLAPS_SET", aspects::f64_to_pos_32k(request), now());
+                }
+            }
+        }
 
         let t = now();
         let dt = self.last_inputs_at.map_or(0., |last| (t - last).clamp(0., 0.5));
@@ -903,11 +925,19 @@ impl Handling {
         let slat_deg = (read(&ids.left_slats_angle) + read(&ids.right_slats_angle)) / 2.;
         let flap = physics::flap_ratio_for_angle(flap_deg, &physics::ACF_FLAP_DETENT_DEG) as f32;
         let slat = physics::slat_ratio_for_angle(slat_deg) as f32;
-        for d in [r.flaprqst, r.flap_handle_request, r.flaprat, r.flap2rat, r.flap1_deploy, r.flap2_deploy]
+        for d in [r.flaprqst, r.flaprat, r.flap2rat, r.flap1_deploy, r.flap2_deploy]
             .into_iter()
             .flatten()
         {
             xplm.set_f(d, flap);
+        }
+        // Requested lever position is not the hydraulic flap extension.
+        // Publishing the actual surface here erased XP11 hardware requests
+        // before the next input tick and hid the controlling axis movement.
+        if let Some(d) = r.flap_handle_request {
+            let requested = (read(&ids.flaps_handle_index) / 4.).clamp(0., 1.) as f32;
+            xplm.set_f(d, requested);
+            self.native_flap_written = Some(requested);
         }
         for d in [r.slatrat, r.slat1_deploy, r.slat2_deploy].into_iter().flatten() {
             xplm.set_f(d, slat);
@@ -970,6 +1000,15 @@ impl Handling {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native_flap_handle_accepts_only_external_changes_not_our_own_echo() {
+        assert_eq!(native_flap_request_move(None, 0.5), None);
+        assert_eq!(native_flap_request_move(Some(0.25), 0.25), None);
+        assert_eq!(native_flap_request_move(Some(0.25), 0.5), Some(0.5));
+        assert_eq!(native_flap_request_move(Some(0.25), f32::NAN), None);
+        assert_eq!(native_flap_request_move(Some(0.25), -0.5), Some(0.0));
+    }
 
     #[test]
     fn a_keyboard_rudder_steps_per_press_sweeps_while_held_and_centres() {

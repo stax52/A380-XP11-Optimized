@@ -2514,6 +2514,10 @@ impl Plugin {
         // truth (docs/physics/adirs.md; patches/fbw-rust/navigation-sensors.patch).
         self.adirs_physics.update(&mut self.vars, xplm, delta, self.time);
         self.handling.inputs(&mut self.vars, xplm);
+        // Apply cockpit and physical speedbrake input BEFORE the PRIM input
+        // snapshot; otherwise a quadrant movement is only written after
+        // the PRIM has already sampled the previous native handle value.
+        self.cockpit_levers.update(&mut self.vars, xplm);
         // The engines first, so the systems see this tick's engines.
         let levers = self.throttles.update(xplm, delta);
         self.fadec.update(&mut self.vars, xplm, &levers, delta, self.time);
@@ -2530,7 +2534,6 @@ impl Plugin {
         // performance warning.
         let fbw_extras_readings = self.fbw_extras_refs.read(xplm, readings);
         self.fbw_extras.update(&mut self.vars, &mut self.fbw_extras_xplane, &fbw_extras_readings, delta);
-        self.cockpit_levers.update(&mut self.vars, xplm);
         for event in self.prims.fcu_initialization(&readings, self.time) {
             afs_events::send(event);
         }
