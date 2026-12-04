@@ -410,13 +410,43 @@ pub fn trim_ratio(ths_deg: f64, travel_up_deg: f64, travel_down_deg: f64) -> f64
 /// unlike `trim_ratio` the result stays in degrees, because this dataref is
 /// documented in degrees, not a -1..1 ratio.
 pub fn trim_degrees(ths_deg: f64, travel_up_deg: f64, travel_down_deg: f64) -> f64 {
+    if legacy_stabilizer_sign() {
+        return trim_degrees_nose_up(ths_deg, travel_up_deg, travel_down_deg);
+    }
     if travel_up_deg <= 0. || travel_down_deg <= 0. {
         return 0.;
     }
-    if legacy_stabilizer_sign() {
-        return ths_deg.clamp(-travel_up_deg, travel_down_deg);
-    }
     (-ths_deg).clamp(-travel_down_deg, travel_up_deg)
+}
+
+/// The stabiliser angle in the other sense, positive nose up, on the same
+/// crossed travels as [`trim_degrees`]. X-Plane 11 has no flying-stabiliser
+/// model of X-Plane 12's kind: it sets the stabiliser from its own trim ratio
+/// and travels, nose up positive, so this is the angle it derives from the
+/// [`trim_ratio`] written beside it, and the two never disagree.
+pub fn trim_degrees_nose_up(ths_deg: f64, travel_up_deg: f64, travel_down_deg: f64) -> f64 {
+    if travel_up_deg <= 0. || travel_down_deg <= 0. {
+        return 0.;
+    }
+    ths_deg.clamp(-travel_up_deg, travel_down_deg)
+}
+
+/// `acf_hstb_trim_up` and `acf_hstb_trim_dn` as read, in the crossed order
+/// [`trim_ratio`] and [`trim_degrees`] take. X-Plane 12 reads them crossed
+/// from the `.acf` (up 2, dn 10); X-Plane 11 reads them as the `.acf` has them
+/// (up 10, dn 2: Log.txt's "X-Plane trim travel up 10.000 dn 2.000, as read"
+/// on 11.55). Crossing X-Plane 11's pair again scaled a +5.7 degree takeoff
+/// THS by a 2 degree travel, full nose-up trim, and a -2 degree THS by 10,
+/// a fifth of the nose-down travel: the stabiliser trimmed the aircraft
+/// nose up at rotation (17 degrees of nose-down elevator against it) and
+/// FlyByWire's autotrim then ran to its -2 degree stop in the climb with the
+/// elevator still carrying the load.
+pub fn travels_crossed(read_up_deg: f64, read_down_deg: f64, xp11: bool) -> (f64, f64) {
+    if xp11 {
+        (read_down_deg, read_up_deg)
+    } else {
+        (read_up_deg, read_down_deg)
+    }
 }
 
 fn legacy_stabilizer_sign() -> bool {
@@ -908,13 +938,16 @@ impl FlightControls {
             Some(t) if t > 0. => t,
             _ => ACF_STAB_TRIM_DEG,
         };
-        let (travel_up_deg, travel_down_deg) = (travel(r.trim_travel_up), travel(r.trim_travel_down));
+        let xp11 = crate::xp11_shim::is_xp11();
+        let (travel_up_deg, travel_down_deg) = travels_crossed(travel(r.trim_travel_up), travel(r.trim_travel_down), xp11);
         let ratio = trim_ratio(s.ths_deg, travel_up_deg, travel_down_deg);
         // Both the requested and the actual trim, so X-Plane's own trim
         // motor has nothing to run towards. Neither one moves the
         // stabiliser aerodynamically once `override_control_surfaces` is
         // set -- see `Refs::stabilizer`'s doc comment -- so they are
-        // cosmetic/compatibility writes only.
+        // cosmetic/compatibility writes only. X-Plane 11 is the exception:
+        // there the ratio is what trims (full nose up at a +5.7 degree
+        // takeoff THS put a 5000 kN.m nose-up moment on the rotation).
         for d in [r.trim_requested, r.trim_actual].into_iter().flatten() {
             xplm.set_f(d, ratio as f32);
         }
@@ -922,7 +955,7 @@ impl FlightControls {
         // real angle, clamped the same crossed way as `ratio` but kept in
         // degrees, because `override_control_surfaces` stops X-Plane
         // applying trim to the stabiliser incidence itself.
-        let stab_deg = trim_degrees(s.ths_deg, travel_up_deg, travel_down_deg);
+        let stab_deg = if xp11 { trim_degrees_nose_up(s.ths_deg, travel_up_deg, travel_down_deg) } else { trim_degrees(s.ths_deg, travel_up_deg, travel_down_deg) };
         if let Some(d) = r.stabilizer {
             xplm.set_f(d, stab_deg as f32);
         }
@@ -1144,6 +1177,33 @@ mod tests {
         // A missing/zero travel reading must not send an unclamped angle
         // into the aerodynamic model.
         assert!(close(trim_degrees(5., 0., 10.), 0.));
+    }
+
+    #[test]
+    fn x_plane_11_reads_the_travels_uncrossed_and_gets_the_same_trim() {
+        // X-Plane 11.55's Log.txt: "X-Plane trim travel up 10.000 dn 2.000, as read".
+        let (up, dn) = travels_crossed(10., 2., true);
+        assert_eq!((up, dn), (2., 10.), "the order X-Plane 12 reads them in");
+        assert_eq!(travels_crossed(2., 10., false), (2., 10.), "X-Plane 12 unchanged");
+        assert!(close(trim_ratio(5.7, up, dn), 0.57), "takeoff trim, not full nose up");
+        assert!(close(trim_ratio(-2., up, dn), -1.), "FlyByWire's nose-down stop is X-Plane's");
+        assert!(close(trim_ratio(10., up, dn), 1.));
+        // What the uncrossed pair did on X-Plane 11.
+        assert!(close(trim_ratio(5.7, 10., 2.), 1.), "saturated nose up at rotation");
+        assert!(close(trim_ratio(-2., 10., 2.), -0.2), "a fifth of the nose-down travel");
+    }
+
+    #[test]
+    fn x_plane_11_stabiliser_angle_is_nose_up_positive_and_matches_its_trim_ratio() {
+        let (up, dn) = travels_crossed(10., 2., true);
+        for ths in [-3., -2., -0.5, 0., 2.5, 5.7, 10., 12.] {
+            let deg = trim_degrees_nose_up(ths, up, dn);
+            let ratio = trim_ratio(ths, up, dn);
+            // X-Plane 11 sets the stabiliser to ratio x travel (nose-up travel 10, nose-down 2).
+            let from_ratio = if ratio >= 0. { ratio * 10. } else { ratio * 2. };
+            assert!(close(deg, from_ratio), "THS {ths}: {deg} vs {from_ratio}");
+        }
+        assert!(close(trim_degrees_nose_up(5., 0., 10.), 0.));
     }
 
     #[test]
