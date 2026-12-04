@@ -1,7 +1,7 @@
 name: XP11 v1.0.5 compatibility plugin
 on:
   push:
-    branches: [xp11/v1.0.5-compatibility]
+    branches: [xp11/v1.0.5-compatibility, xp11/pitch-trim-fix]
   workflow_dispatch:
 
 permissions:
@@ -48,6 +48,10 @@ jobs:
           cargo test --locked --target x86_64-pc-windows-gnu --features js,native-displays --lib cockpit_levers::tests
           cargo test --locked --target x86_64-pc-windows-gnu --features js,native-displays --lib handling::tests
           cargo test --locked --target x86_64-pc-windows-gnu --features js,native-displays --lib xp11_axes::tests
+      - name: XP11 pitch trim regression tests
+        shell: msys2 {0}
+        working-directory: a380
+        run: cargo test --locked --target x86_64-pc-windows-gnu --features js,native-displays --lib -- flight_controls::tests::stabiliser_maps_onto_x_planes_trim_travel flight_controls::tests::x_plane_11_
       - name: Build v1.0.5 plugin with native display support
         shell: msys2 {0}
         working-directory: a380
@@ -60,9 +64,9 @@ jobs:
           Copy-Item target/x86_64-pc-windows-gnu/release/fbw_a380_systems.dll out/win.xpl
           $hash = (Get-FileHash out/win.xpl -Algorithm SHA256).Hash
           "SHA256: $hash" | Set-Content out/SHA256.txt
-          "Experimental v0.9 XP11 throttle-direction candidate: prioritize processed throttle direction and native actuator over raw USB position; preserve reverse commands and other axes. Keep your confirmed working suspension ACF. Not simulator validated. Source commit: $env:GITHUB_SHA. Test only in a separate matching aircraft copy; not simulator validated." | Set-Content out/README.txt
+          "Experimental v1.0 XP11 pitch-trim candidate: the stabiliser trim is scaled to X-Plane 11's own trim travel order (X-Plane 11 reports up 10 / dn 2 where X-Plane 12 reports them crossed), so takeoff trim is no longer full nose up and nose-down trim reaches its full travel. Includes the v0.9 throttle-direction changes. Replace plugins/fbw_a380_systems/64/win.xpl in the X-Plane 11 aircraft (keep a backup). Log.txt should show: XP11 compatibility candidate v1.0-pitch-trim-20261204. Source commit: $env:GITHUB_SHA. Not simulator validated." | Set-Content out/README.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: xp11-v09-throttle-direction-win
+          name: xp11-v10-pitch-trim-win
           path: a380/out/*
           if-no-files-found: error
