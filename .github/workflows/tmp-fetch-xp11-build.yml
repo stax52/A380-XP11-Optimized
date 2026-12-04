@@ -1,0 +1,34 @@
+name: Temporary - copy XP11 pitch trim build to a branch
+on:
+  push:
+    branches: [tmp/fetch-xp11-build]
+permissions:
+  contents: write
+  actions: read
+jobs:
+  copy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: xp11-v10-pitch-trim-win
+          run-id: 47398324922
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: build
+      - name: Commit the build to tmp/xp11-pitch-trim-build
+        run: |
+          set -euo pipefail
+          ls -la build
+          (cd build && sha256sum win.xpl && cat SHA256.txt)
+          cd build
+          zip -9 -q ../xp11-pitch-trim-win.zip win.xpl README.txt SHA256.txt
+          cd ..
+          mkdir pub && mv xp11-pitch-trim-win.zip pub/
+          cd pub
+          git init -q -b tmp/xp11-pitch-trim-build
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add xp11-pitch-trim-win.zip
+          git commit -q -m "Temporary: XP11 pitch trim build from run 47398324922"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" tmp/xp11-pitch-trim-build
