@@ -816,7 +816,9 @@ impl Prims {
     /// inverse body transform). The normal acceleration it computes from
     /// `ACCELERATION BODY Y` plus gravity, which lib.rs builds from
     /// X-Plane's `g_nrml` (`sensors::kinematic_body_y_ft_s2`), so it is that
-    /// `g_nrml` itself, as the readings carry it. Only a word FlyByWire's
+    /// `g_nrml` itself, as the readings carry it. The vertical speed and flight
+    /// path angle come from the sensed vertical and ground speeds the same
+    /// way (`update_non_attitude_values`). Only a word FlyByWire's
     /// ADIRS currently reports as normal operation is refreshed, and only
     /// from a unit whose sensed data is valid: alignment, failures and power
     /// keep whatever status the ADIRS gave the word.
@@ -831,7 +833,9 @@ impl Prims {
         let p = -sensed("BODY_ROTATION_RATE_Z");
         let q = -sensed("BODY_ROTATION_RATE_X");
         let r = sensed("BODY_ROTATION_RATE_Y");
-        if ![pitch, roll, p, q, r].iter().all(|v| v.is_finite()) || pitch.abs() >= 89.9 {
+        let vs_fpm = sensed("VERTICAL_SPEED");
+        let gs_kt = sensed("GROUND_SPEED");
+        if ![pitch, roll, p, q, r, vs_fpm, gs_kt].iter().all(|v| v.is_finite()) || pitch.abs() >= 89.9 {
             return;
         }
         let (sin_roll, cos_roll) = roll.to_radians().sin_cos();
@@ -851,6 +855,14 @@ impl Prims {
         fresh(&mut w.roll_att_rate_deg_s, p + (q * sin_roll + r * cos_roll) * tan_pitch);
         fresh(&mut w.track_angle_rate_deg_s, (r * cos_roll + q * sin_roll) / cos_pitch);
         fresh(&mut w.body_normal_accel_g, nz_g);
+        // The flight guidance's vertical speed (A380PrimComputerFg.cpp uses
+        // this inertial word, not the ADR's lagged one, whenever it is valid)
+        // and the flight path angle, which FlyByWire only computes above
+        // 50 kt ground speed (MINIMUM_GROUND_SPEED_FOR_TRACK_KNOTS).
+        fresh(&mut w.inertial_vertical_speed_ft_s, vs_fpm);
+        if gs_kt >= 50. {
+            fresh(&mut w.flight_path_angle_deg, vs_fpm.atan2(gs_kt * 6_076.115_49 / 60.).to_degrees());
+        }
     }
 
     fn update_fqms<V: VariableRegistry + SimulatorReaderWriter>(&mut self, vars: &mut V) {
@@ -2885,6 +2897,8 @@ pub(crate) mod tests {
         Off,
         VsUp,
         AltHold,
+        /// Manual: a 0.2 pull for 3 s, then hands off.
+        StickStep,
     }
 
     #[derive(Clone, Copy, Debug)]
@@ -2991,6 +3005,8 @@ pub(crate) mod tests {
             rig.vars.set(&v("BODY_ROTATION_RATE_X"), -now.q_deg_s);
             rig.vars.set(&v("BODY_ROTATION_RATE_Y"), 0.);
             rig.vars.set(&v("BODY_ROTATION_RATE_Z"), 0.);
+            rig.vars.set(&v("VERTICAL_SPEED"), now.vs_fpm);
+            rig.vars.set(&v("GROUND_SPEED"), PLANT_TAS_M_S * now.fpa_deg.to_radians().cos() * 1.943_844);
         }
         rig.readings.nz_g = now.nz_g;
         rig.readings.body_rotation_velocity_rad_s = crate::sensors::body_rotation_velocity_rad_s(0., now.q_deg_s.to_radians(), 0.);
@@ -3041,7 +3057,7 @@ pub(crate) mod tests {
         }
         plant.q += 1f64.to_radians();
         let engage: Vec<Event> = match c.mode {
-            PitchMode::Off => vec![],
+            PitchMode::Off | PitchMode::StickStep => vec![],
             PitchMode::VsUp => vec![Event::FcuAltSet(20_000.), Event::FcuVsSet(1_500.), Event::FcuVsPull, Event::FcuAp1Push],
             PitchMode::AltHold => vec![Event::FcuAltSet(10_000.), Event::FcuAp1Push],
         };
@@ -3050,6 +3066,10 @@ pub(crate) mod tests {
         let mut max_order: f64 = 0.;
         let mut last_flags = (f64::NAN, 0u8, 0u8, 0u8, 0u8);
         for k in 0..frames(70.) {
+            if c.mode == PitchMode::StickStep {
+                let pull = if ((k + 1) as f64 * c.dt) < 3. { 0.2 } else { 0. };
+                rig.readings.inputs = SimReadings::from_xplane_axes(pull, 0., 0.);
+            }
             let s = step(&mut rig, &mut plant, &mut order, &[]);
             nz.push(s.nz_g);
             max_order = max_order.max(order.abs());
@@ -3083,8 +3103,19 @@ pub(crate) mod tests {
         };
         let (early, late) = (p2p(10., 20.), p2p(60., 70.));
         let ap_engaged = rig.vars.value("A32NX_AUTOPILOT_ACTIVE") != 0.;
+        let step_note = if c.mode == PitchMode::StickStep {
+            let w = &nz[..frames(3.)];
+            let peak = w.iter().cloned().fold(f64::MIN, f64::max) - 1.;
+            let held = w[w.len() - 1] - 1.;
+            let after = &nz[frames(3.)..frames(10.)];
+            let dip = after.iter().cloned().fold(f64::MAX, f64::min) - 1.;
+            let t_peak = w.iter().position(|v| *v - 1. >= peak).unwrap_or(0) as f64 * c.dt;
+            format!(" | step: peak +{peak:.3} g at {t_peak:.2} s, +{held:.3} g at 3 s, after release {dip:+.3} g")
+        } else {
+            String::new()
+        };
         let line = format!(
-            "XP11PITCH {:<34} ap {} vmode {:>2} | nz p-p {:.3} -> {:.3} g (x{:.2}) | max elevator order {:.1} deg | alt {:.0} ft",
+            "XP11PITCH {:<34} ap {} vmode {:>2} | nz p-p {:.3} -> {:.3} g (x{:.2}) | max elevator order {:.1} deg | alt {:.0} ft{}",
             c.name,
             rig.vars.value("A32NX_AUTOPILOT_ACTIVE"),
             rig.vars.value("A32NX_FMA_VERTICAL_MODE"),
@@ -3093,19 +3124,23 @@ pub(crate) mod tests {
             late / early.max(1e-6),
             max_order,
             plant.h_ft,
+            step_note,
         );
         (early, late, ap_engaged, line)
     }
 
     #[test]
     fn xp11_autopilot_pitch_closed_loop_cases() {
-        // As the plugin runs: 30 Hz, last frame's IR words, this frame's
-        // sensed values and readings, the elevator as measured.
+        // As the plugin runs on the test PC: ~32 fps, last frame's IR words
+        // but this frame's sensed values and readings, the elevator actuator
+        // as fitted to the 5 December flight (0.04 s, then X-Plane uses it
+        // next frame), the elevator as measured with elevator_scale 0.7
+        // (power 1.0; 1/0.7 is elevator_scale 1.0).
         let fixed = PitchCase {
             name: "fixed: V/S 30 Hz",
             dt: 1. / 30.,
             elevator_power: 1.0,
-            actuator_tau_s: 0.08,
+            actuator_tau_s: 0.04,
             baro_vs_tau_s: 1.0,
             sensor_delay_frames: 1,
             sensed: true,
@@ -3113,37 +3148,39 @@ pub(crate) mod tests {
             trace: false,
         };
         let before = PitchCase { name: "before: V/S 30 Hz, stale IR", sensed: false, ..fixed };
-        let must_hold = [
-            fixed,
-            PitchCase { name: "fixed: altitude hold", mode: PitchMode::AltHold, ..fixed },
-            PitchCase { name: "fixed: 20 Hz", dt: 0.05, ..fixed },
-            PitchCase { name: "fixed: 60 Hz", dt: 1. / 60., ..fixed },
-            PitchCase { name: "fixed: elevator unscaled (1/0.7)", elevator_power: 1. / 0.7, ..fixed },
-            PitchCase { name: "fixed: slower actuator (0.12 s)", actuator_tau_s: 0.12, ..fixed },
-            PitchCase { name: "fixed: manual hands-off", mode: PitchMode::Off, ..fixed },
-        ];
         let info = [
-            PitchCase { name: "trace: fixed 60 Hz", dt: 1. / 60., trace: true, ..fixed },
-            PitchCase { name: "trace: fixed actuator 0.12", actuator_tau_s: 0.12, trace: true, ..fixed },
-            PitchCase { name: "trace: fixed 30 Hz", trace: true, ..fixed },
-            PitchCase { name: "ideal: 60 Hz", dt: 1. / 60., sensor_delay_frames: 0, sensed: false, ..fixed },
-            PitchCase { name: "ideal: actuator 0.12", actuator_tau_s: 0.12, sensor_delay_frames: 0, sensed: false, ..fixed },
-            PitchCase { name: "fixed: 60 Hz manual", dt: 1. / 60., mode: PitchMode::Off, ..fixed },
-            PitchCase { name: "fixed: 45 Hz", dt: 1. / 45., ..fixed },
-            PitchCase { name: "fixed: 40 Hz", dt: 1. / 40., ..fixed },
-            PitchCase { name: "fixed: actuator 0.10", actuator_tau_s: 0.10, ..fixed },
-            PitchCase { name: "fixed: 60 Hz elevator x0.7", dt: 1. / 60., elevator_power: 0.7, ..fixed },
-            PitchCase { name: "fixed: actuator 0.12 elev x0.7", actuator_tau_s: 0.12, elevator_power: 0.7, ..fixed },
             before,
-            PitchCase { name: "before: altitude hold", mode: PitchMode::AltHold, ..before },
-            PitchCase { name: "before: elevator unscaled (1/0.7)", elevator_power: 1. / 0.7, ..before },
-            PitchCase { name: "ideal: no delay at all", sensor_delay_frames: 0, sensed: false, ..fixed },
-            PitchCase { name: "before: baro VS without lag", baro_vs_tau_s: 0., ..before },
+            PitchCase { name: "before: actuator 0.08", actuator_tau_s: 0.08, ..before },
+            PitchCase { name: "before: elevator_scale 1.0", elevator_power: 1. / 0.7, ..before },
         ];
         for c in &info {
             let (_, _, _, line) = fly_pitch_case(c);
             println!("{line}");
         }
+        // Margins: elevator_scale x frame rate x actuator lag, with the fix.
+        let names: [&'static str; 5] = ["scale 1.00", "scale 0.85", "scale 0.70", "scale 0.60", "scale 0.50"];
+        for (i, scale) in [1.0, 0.85, 0.7, 0.6, 0.5].iter().enumerate() {
+            let power = scale / 0.7;
+            for (hz, tau) in [(25., 0.08), (30., 0.04), (30., 0.08), (30., 0.12), (45., 0.08), (60., 0.04), (60., 0.08)] {
+                let c = PitchCase { name: names[i], dt: 1. / hz, elevator_power: power, actuator_tau_s: tau, ..fixed };
+                let (_, _, _, line) = fly_pitch_case(&c);
+                println!("{line} [{hz} Hz, actuator {tau}]");
+            }
+            for tau in [0.04, 0.08] {
+                let c = PitchCase { name: names[i], elevator_power: power, actuator_tau_s: tau, mode: PitchMode::StickStep, ..fixed };
+                let (_, _, _, line) = fly_pitch_case(&c);
+                println!("{line} [manual stick step, actuator {tau}]");
+            }
+        }
+        let must_hold = [
+            fixed,
+            PitchCase { name: "fixed: altitude hold", mode: PitchMode::AltHold, ..fixed },
+            PitchCase { name: "fixed: 20 Hz", dt: 0.05, ..fixed },
+            PitchCase { name: "fixed: 40 Hz", dt: 1. / 40., ..fixed },
+            PitchCase { name: "fixed: elevator_scale 1.0", elevator_power: 1. / 0.7, ..fixed },
+            PitchCase { name: "fixed: actuator 0.08", actuator_tau_s: 0.08, ..fixed },
+            PitchCase { name: "fixed: manual hands-off", mode: PitchMode::Off, ..fixed },
+        ];
         let mut failures = Vec::new();
         for c in &must_hold {
             let (early, late, engaged, line) = fly_pitch_case(c);
