@@ -826,6 +826,22 @@ impl Engine {
         // are scheduled on.
         let mdot_to_combustor = (self.gas.state.m_hpc - hp_bleed).max(0.0);
         let fuel_scale = gas::total_pressure(ambient_p, inputs.mach, GAMMA_AIR) / P_REF_PA * correction;
+        let alt_ft = (1.0 - (ambient_p / P_REF_PA).powf(0.190_284)) * 145_366.45;
+        let fbw_idle_n3 = crate::fadec::idle_n1_n3(alt_ft, inputs.mach, ambient_t - 273.15).1;
+        // Minimum core speed (`governor::CoreFloor`): FlyByWire's idle N3, once
+        // the start has handed over to the governor and while a flame burns.
+        // Its feedforward is the running line (`FAR = FAR_design *
+        // (N3c/100)^2`, see `governor`) at the floor speed on the air now
+        // reaching the burner.
+        let core_floor = (self.start_complete && self.flame_lit && inputs.fuel_valve_open).then(|| {
+            let floor_n3_corr = fbw_idle_n3 / correction;
+            let design_far = self.gas.design.wf_kg_s / self.gas.design.mdot_core_kg_s.max(1e-6);
+            governor::CoreFloor {
+                shortfall_pct: fbw_idle_n3 - n3_pct,
+                feedforward_kg_s: mdot_to_combustor * design_far * (floor_n3_corr / 100.0).powi(2),
+            }
+        });
+        self.governor.set_core_floor(core_floor);
         let wf = self.governor.step_scaled(
             inputs.target_n1_corrected_pct * 100.0 / TAKEOFF_N1_PCT,
             n1_corr,
@@ -874,8 +890,6 @@ impl Engine {
         // `next_state`'s Starting -> On gate actually waits for. At Mach 0
         // (every ground start) the two formulas agree exactly, so this only
         // changes in-flight/windmill relight behaviour.
-        let alt_ft = (1.0 - (ambient_p / P_REF_PA).powf(0.190_284)) * 145_366.45;
-        let fbw_idle_n3 = crate::fadec::idle_n1_n3(alt_ft, inputs.mach, ambient_t - 273.15).1;
         if n3_pct >= fbw_idle_n3 {
             self.start_complete = true;
         }
@@ -2124,6 +2138,52 @@ pub(crate) mod tests {
         let tol = 1e-3 * ip.w24_kg_s;
         assert!((ip.w24_kg_s - ip.w26_kg_s - 2.0).abs() < tol, "IP8 bleed: {} - {} should be 2 kg/s", ip.w24_kg_s, ip.w26_kg_s);
         assert!((hp.w24_kg_s - hp.w26_kg_s).abs() < tol, "HP6 bleed leaves the duct untouched: {} vs {}", hp.w24_kg_s, hp.w26_kg_s);
+    }
+
+    #[test]
+    fn a_long_idle_descent_holds_the_core_at_flybywires_idle() {
+        // The Dubai-Muscat test flight of 5 December 2026: idle from FL210
+        // at M0.68 down to 3,400 ft at M0.34, ISA+12. The fan windmilled
+        // above its idle target the whole way, the N1 loop cut fuel to its
+        // floor, and the core ran down until FlyByWire's ECAM read ENG 1-4
+        // FAIL. With the minimum core speed (`governor::CoreFloor`) the core
+        // has to stay at FlyByWire's own idle N3 and keep burning.
+        let p0 = P_REF_PA;
+        let pressure_at = |alt_ft: f64| p0 * (1.0 - alt_ft / 145_366.45).powf(1.0 / 0.190_284);
+        let mut engine = Engine::new();
+        let mut out = run_to_steady_state(&mut engine, EngineInputs { target_n1_corrected_pct: 20.0, ..isa_sea_level() }, 30.0);
+        let dt = 1.0 / 30.0;
+        let mut t: f64 = 0.0;
+        let mut worst: f64 = f64::INFINITY;
+        while t < 420.0 {
+            let f = (t / 360.0).min(1.0);
+            let alt = 21_000.0 + (3_400.0 - 21_000.0) * f;
+            let mach = 0.68 + (0.34 - 0.68) * f;
+            let oat_c = 27.0 - 1.98 * alt / 1000.0;
+            let tk = oat_c + 273.15;
+            let (idle_n1, idle_n3) = crate::fadec::idle_n1_n3(alt, mach, oat_c);
+            out = engine.step(&EngineInputs {
+                ambient_pressure_pa: pressure_at(alt),
+                ambient_temp_k: tk,
+                mach,
+                true_airspeed_m_s: mach * (GAMMA_AIR * R_AIR * tk).sqrt(),
+                target_n1_corrected_pct: idle_n1 / crate::fadec::ratios::theta2(mach, oat_c).sqrt(),
+                bleed_extraction_kg_s: 0.25,
+                gearbox_elec_load_w: 150_000.0,
+                gearbox_hyd_load_w: 8_000.0,
+                dt_s: dt,
+                ..isa_sea_level()
+            });
+            if t > 60.0 {
+                worst = worst.min(out.n3_pct - idle_n3);
+            }
+            t += dt;
+        }
+        // A descent this fast raises the floor ~4% N3 in six minutes; the
+        // loop trails it by a percent or two, nowhere near the run-down
+        // (15% and more) that read as an engine failure.
+        assert!(worst > -3.0, "the core ran {:.1}% N3 below FlyByWire's idle", -worst);
+        assert!(out.fuel_flow_kg_s > 0.05, "{}", out.fuel_flow_kg_s);
     }
 
     #[test]

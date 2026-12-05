@@ -115,6 +115,7 @@ mod cockpit_levers;
 pub mod xp;
 // [slot modules: flight_controls] X-Plane's surfaces follow FlyByWire's actuators.
 mod control_response;
+mod autopilot_response;
 mod roll_power;
 mod flight_controls;
 mod handling;
@@ -3995,7 +3996,7 @@ pub unsafe extern "C" fn XPluginStart(
     let xplm_ref = &raw mut XPLM;
     *xplm_ref = Some(xplm);
     diag::start();
-    log("XP11 compatibility candidate v1.0-pitch-trim-20261204 (pitch trim on X-Plane 11's own travel order; v0.9 throttle direction kept)");
+    log("XP11 compatibility candidate v1.1-engine-idle-20261205 (engines hold FlyByWire's idle core speed; autopilot pitch recorder; v1.0 pitch trim kept)");
     log(&format!("starting on {} {}, X-Plane at {:?}", std::env::consts::OS, std::env::consts::ARCH, xp::system_path()));
     #[cfg(feature = "js")]
     browser_screens::prepare_chromium();

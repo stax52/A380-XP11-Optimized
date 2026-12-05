@@ -1818,7 +1818,11 @@ impl Displays {
         use std::sync::atomic::AtomicBool;
         use std::sync::OnceLock;
         static ON: OnceLock<bool> = OnceLock::new();
-        if !*ON.get_or_init(|| std::env::var("FBW_SCREEN_STATS").is_ok_and(|v| v.trim() != "0" && !v.trim().is_empty())) {
+        // Also on whenever diagnostics are (`diag::active`): the per-screen
+        // rates are what a report of stuttering, late screens needs, and a
+        // simmer cannot easily set an environment variable for X-Plane.
+        let env_on = *ON.get_or_init(|| std::env::var("FBW_SCREEN_STATS").is_ok_and(|v| v.trim() != "0" && !v.trim().is_empty()));
+        if !env_on && !crate::diag::active() {
             return;
         }
         static WARNED: AtomicBool = AtomicBool::new(false);

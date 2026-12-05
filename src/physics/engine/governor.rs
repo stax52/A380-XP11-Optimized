@@ -155,9 +155,49 @@ fn accel_far_multiple(n3_corrected_pct: f64) -> f64 {
 const ACCEL_SCHEDULE_BASE: f64 = 1.3;
 const ACCEL_SCHEDULE_SLOPE: f64 = 0.9;
 
+/// The minimum core speed loop's gains, kg/s of corrected fuel per %N3 of
+/// shortfall (and per %N3 second). Tuned in the descent probe: idle fuel at
+/// low altitude is ~0.1 kg/s, so a 2% shortfall asks for ~0.03 kg/s more at
+/// once and the integral removes the rest within a few seconds, without the
+/// ±2% hunting an N1-target trim showed.
+const CORE_FLOOR_KP: f64 = 0.015;
+const CORE_FLOOR_KI: f64 = 0.006;
+/// %N3·s either way; a few times what a steady idle ever needs.
+const CORE_FLOOR_INTEGRAL_LIMIT: f64 = 60.0;
+/// How fast the core loop's integral relaxes toward zero while the N1 loop
+/// is in charge and the core is above its floor, per second.
+const CORE_FLOOR_LEAK_PER_S: f64 = 0.2;
+
+/// The FADEC's minimum core speed: FlyByWire's idle N3 for this altitude,
+/// Mach and temperature, as a floor under the N1 loop.
+///
+/// A real EEC governs idle on the higher of several limits, the fan speed
+/// schedule among them and a minimum HP (core) speed another. The N1 loop
+/// alone could not hold idle in a descent: at speed the fan windmills above
+/// its idle target, the N1 error is negative, and the loop cut fuel to the
+/// deceleration floor while the core ran down -- from 74% to 47% N3 on the
+/// Dubai-Muscat test flight of 5 December 2026, slightly negative thrust,
+/// and FlyByWire's ECAM reading the run-down as ENG 1-4 FAIL, the
+/// autothrust then holding idle with the speed 40 kt below its target.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct CoreFloor {
+    /// Minimum core speed less the core's actual speed, %N3 (positive when
+    /// the core is below its floor).
+    pub shortfall_pct: f64,
+    /// Fuel the core needs to run at its floor right now, kg/s: the
+    /// running line at the floor speed on the air actually reaching the
+    /// burner.
+    pub feedforward_kg_s: f64,
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Governor {
     integral: f64,
+    /// The minimum core speed loop's integral, %N3·s.
+    core_integral: f64,
+    /// This frame's minimum core speed, if the engine is running on its
+    /// governor (`set_core_floor`); `None` leaves the N1 loop alone.
+    core_floor: Option<CoreFloor>,
     /// The engine's design-point fuel-air ratio (design fuel flow over
     /// design core airflow), when known: the acceleration limit is then a
     /// fuel-air-ratio schedule on the air actually reaching the combustor
@@ -178,7 +218,16 @@ const POST_START_N1_RAMP_PCT_S: f64 = 2.0;
 
 impl Governor {
     pub fn new() -> Self {
-        Self { integral: 0.0, ramp: None, design_far: None }
+        Self { integral: 0.0, core_integral: 0.0, core_floor: None, ramp: None, design_far: None }
+    }
+
+    /// The minimum core speed for the next `step`/`step_scaled`; `None`
+    /// (during a start, or with no flame) also clears the loop's integral.
+    pub fn set_core_floor(&mut self, floor: Option<CoreFloor>) {
+        if floor.is_none() {
+            self.core_integral = 0.0;
+        }
+        self.core_floor = floor;
     }
 
     /// A governor for an engine whose design-point fuel-air ratio is `far`.
@@ -313,6 +362,29 @@ impl Governor {
         }
         let mut wf = feedforward + kp * error + ki * self.integral;
 
+        // Minimum core speed: the higher of the two loops wins, as in a real
+        // EEC. The core loop integrates while it is in control or while the
+        // core is below its floor, and otherwise relaxes toward zero; while
+        // it is in control the N1 loop's integral tracks its output, so
+        // advancing the levers hands back to the N1 loop without a step.
+        if let Some(floor) = self.core_floor {
+            let fs = fuel_scale.max(1e-3);
+            let (kp3, ki3) = (CORE_FLOOR_KP * fs, CORE_FLOOR_KI * fs);
+            let e3 = floor.shortfall_pct;
+            let trial3 = (self.core_integral + e3 * dt_s).clamp(-CORE_FLOOR_INTEGRAL_LIMIT, CORE_FLOOR_INTEGRAL_LIMIT);
+            let wf3_trial = floor.feedforward_kg_s + kp3 * e3 + ki3 * trial3;
+            if wf3_trial > wf || e3 > 0.0 {
+                self.core_integral = trial3;
+            } else {
+                self.core_integral *= (1.0 - CORE_FLOOR_LEAK_PER_S * dt_s).max(0.0);
+            }
+            let wf3 = floor.feedforward_kg_s + kp3 * e3 + ki3 * self.core_integral;
+            if wf3 > wf {
+                wf = wf3;
+                self.integral = ((wf - feedforward - kp * error) / ki).clamp(-INTEGRAL_LIMIT, INTEGRAL_LIMIT);
+            }
+        }
+
         // Overspeed protection: a real FADEC pulls fuel back hard rather
         // than let the core or fan overspeed.
         if measured_n1_corrected_pct * TAKEOFF_N1_PCT / 100.0 > MAX_N1_PROTECTION_PCT || measured_n3_corrected_pct > MAX_N3_PROTECTION_PCT {
@@ -329,6 +401,28 @@ const MIN_DECEL_FUEL_AIR_RATIO: f64 = 0.005;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_core_floor_fuels_the_core_when_a_windmilling_fan_is_above_its_idle_target() {
+        // Descending at speed: the fan windmills at 30% against a 22% idle
+        // target, so the N1 loop alone asks for no more than its floor.
+        let air = 14.0;
+        let mut alone = Governor::with_design_far(0.02);
+        let mut floored = Governor::with_design_far(0.02);
+        floored.set_core_floor(Some(CoreFloor { shortfall_pct: 8.0, feedforward_kg_s: 0.12 }));
+        let (mut a, mut b) = (0.0, 0.0);
+        for _ in 0..100 {
+            a = alone.step(22.0, 30.0, 55.0, true, air, 9.0, 0.05);
+            b = floored.step(22.0, 30.0, 55.0, true, air, 9.0, 0.05);
+        }
+        assert!(a <= air * MIN_DECEL_FUEL_AIR_RATIO + 1e-9, "the N1 loop alone sits on its floor: {a}");
+        assert!(b > 0.12, "a core 8% below its floor gets at least the floor's own fuel: {b}");
+        // Above the floor, the floor gives nothing extra.
+        let mut above = Governor::with_design_far(0.02);
+        above.set_core_floor(Some(CoreFloor { shortfall_pct: -20.0, feedforward_kg_s: 0.12 }));
+        let c = above.step(22.0, 30.0, 75.0, true, air, 9.0, 0.05);
+        assert!((c - a).abs() < 1e-9, "{c} vs {a}");
+    }
 
     #[test]
     fn pulling_the_levers_to_idle_never_starves_a_lit_combustor() {

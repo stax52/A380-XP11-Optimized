@@ -582,6 +582,12 @@ struct Ids {
     trim_position: VariableIdentifier,
     tracking_mode: VariableIdentifier,
     deep_override: DeepOverrideIds,
+    /// For the autopilot recorder (`autopilot_response`): AP 1 and 2
+    /// engaged, the FMA vertical mode, and the PRIM's left and right
+    /// inboard elevator orders.
+    ap_engaged: [VariableIdentifier; 2],
+    vertical_mode: VariableIdentifier,
+    elevator_orders: [VariableIdentifier; 2],
 }
 
 struct Refs {
@@ -652,6 +658,8 @@ pub struct FlightControls {
     hyd_yellow: VariableIdentifier,
     separation: crate::separation::SeparationAnims,
     response: crate::control_response::ControlResponse,
+    /// Frame-by-frame recording of each autopilot engagement (diagnostics only).
+    ap_response: crate::autopilot_response::AutopilotResponse,
     /// Yoke pitch, roll, heading ratios, running time and frame period for the response recorder.
     response_refs: [Option<DataRef>; 5],
 }
@@ -676,6 +684,12 @@ impl FlightControls {
         // (ailerons.rs:141-146, elevators.rs:257-262, rudder.rs:340-345,
         // trimmable_horizontal_stabilizer.rs:420-425).
         let tracking_mode = get("FLIGHT_CONTROLS_TRACKING_MODE".to_owned());
+        let ap_engaged = [get("AUTOPILOT_1_ACTIVE".to_owned()), get("AUTOPILOT_2_ACTIVE".to_owned())];
+        let vertical_mode = get("FMA_VERTICAL_MODE".to_owned());
+        let elevator_orders = [
+            get("LEFT_INBOARD_ELEV_GREEN_COMMANDED_POSITION".to_owned()),
+            get("RIGHT_INBOARD_ELEV_YELLOW_COMMANDED_POSITION".to_owned()),
+        ];
         // `deep::integration::flight_control_surfaces`'s override namespace
         // (`DeepOverrideIds`'s own doc; `deep/integration/
         // flight_control_surfaces.rs`'s module doc, "A distinct override
@@ -744,13 +758,14 @@ impl FlightControls {
             xplm.set_i(d, 1);
         }
         Self {
-            ids: Ids { ailerons, elevators, rudders, spoilers, ths, trim_position, tracking_mode, deep_override },
+            ids: Ids { ailerons, elevators, rudders, spoilers, ths, trim_position, tracking_mode, deep_override, ap_engaged, vertical_mode, elevator_orders },
             refs,
             stats_at: None,
             hyd_green: get("HYD_GREEN_SYSTEM_1_SECTION_PRESSURE".to_owned()),
             hyd_yellow: get("HYD_YELLOW_SYSTEM_1_SECTION_PRESSURE".to_owned()),
             separation: crate::separation::SeparationAnims::new(),
             response: Default::default(),
+            ap_response: Default::default(),
             response_refs: [
                 "sim/joystick/yoke_pitch_ratio",
                 "sim/joystick/yoke_roll_ratio",
@@ -868,6 +883,15 @@ impl FlightControls {
         let s = Surfaces::from_fbw_missing(&self.read(vars), &missing);
         let v = self.response_refs.map(|d| d.map_or(0., |d| xplm.get_f(d) as f64));
         self.response.update(xplm, v[3], v[4], [v[0], v[1], v[2]], &s);
+        let ap = crate::autopilot_response::ApFrame {
+            engaged: self.ids.ap_engaged.iter().any(|id| vars.read(id) != 0.),
+            vertical_mode: vars.read(&self.ids.vertical_mode),
+            elevator_order_deg: self.ids.elevator_orders.map(|id| vars.read(&id)),
+            elevator_deg: s.elevators_deg,
+            ths_deg: s.ths_deg,
+            stick_pitch: v[0],
+        };
+        self.ap_response.update(xplm, v[3], v[4], ap);
         let r = &self.refs;
         // The glue's ELEVATOR TRIM POSITION (trimmable_horizontal_stabilizer.rs:21-39), degrees.
         vars.write(&self.ids.trim_position, s.ths_deg);
