@@ -12,8 +12,8 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: xp11-v11-engine-idle-win
-          run-id: 47523387720
+          name: xp11-v12-pitch-tuning-win
+          run-id: 47526347835
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: build
       - name: Commit the build to tmp/xp11-pitch-trim-build
@@ -22,13 +22,13 @@ jobs:
           ls -la build
           (cd build && sha256sum win.xpl && cat SHA256.txt)
           cd build
-          zip -9 -q ../xp11-engine-idle-win.zip win.xpl README.txt SHA256.txt
+          zip -9 -q ../xp11-pitch-tuning-win.zip win.xpl README.txt SHA256.txt
           cd ..
-          mkdir pub && mv xp11-engine-idle-win.zip pub/
+          mkdir pub && mv xp11-pitch-tuning-win.zip pub/
           cd pub
           git init -q -b tmp/xp11-pitch-trim-build
           git config user.name "github-actions"
           git config user.email "github-actions@users.noreply.github.com"
-          git add xp11-engine-idle-win.zip
-          git commit -q -m "Temporary: XP11 engine idle build from run 47523387720"
+          git add xp11-pitch-tuning-win.zip
+          git commit -q -m "Temporary: XP11 pitch tuning build from run 47526347835"
           git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" tmp/xp11-pitch-trim-build
