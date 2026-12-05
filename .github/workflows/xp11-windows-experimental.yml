@@ -1,7 +1,7 @@
 name: XP11 v1.0.5 compatibility plugin
 on:
   push:
-    branches: [xp11/v1.0.5-compatibility, xp11/pitch-trim-fix, xp11/flight-test-2]
+    branches: [xp11/v1.0.5-compatibility, xp11/pitch-trim-fix, xp11/flight-test-2, xp11/flight-test-3]
   workflow_dispatch:
 
 permissions:
@@ -56,7 +56,7 @@ jobs:
         shell: msys2 {0}
         working-directory: a380
         run: |
-          cargo test --locked --target x86_64-pc-windows-gnu --features js,native-displays --lib -- physics::engine::tests::a_long_idle_descent_holds_the_core_at_flybywires_idle physics::engine::governor::tests autopilot_response::tests
+          cargo test --locked --target x86_64-pc-windows-gnu --features js,native-displays --lib -- physics::engine::tests::a_long_idle_descent_holds_the_core_at_flybywires_idle physics::engine::governor::tests autopilot_response::tests xp11_tuning::tests control_response::tests
       - name: Build v1.0.5 plugin with native display support
         shell: msys2 {0}
         working-directory: a380
@@ -69,9 +69,9 @@ jobs:
           Copy-Item target/x86_64-pc-windows-gnu/release/fbw_a380_systems.dll out/win.xpl
           $hash = (Get-FileHash out/win.xpl -Algorithm SHA256).Hash
           "SHA256: $hash" | Set-Content out/SHA256.txt
-          "Experimental v1.1 XP11 engine-idle candidate: the engines now hold FlyByWire's idle core speed in long idle descents (the v1.0 flight showed the core running down to 47% N3, ECAM ENG 1-4 FAIL and the autothrust stuck at idle). With diagnostics on, every autopilot engagement is recorded frame by frame to autopilot_response/ in the diagnostics folder, and per-screen frame rates are logged every 10 s. Includes the v1.0 pitch trim and v0.9 throttle changes. Replace plugins/fbw_a380_systems/64/win.xpl in the X-Plane 11 aircraft (keep a backup). Log.txt should show: XP11 compatibility candidate v1.1-engine-idle-20261205. Source commit: $env:GITHUB_SHA. Not simulator validated." | Set-Content out/README.txt
+          "Experimental v1.2 XP11 pitch-tuning candidate: adds a live X-Plane 11 elevator strength setting, elevator_scale in Output/preferences/fbw_a380x_xp11_tuning.ini (created on first start with 1.0 = unchanged; edit while flying, read every 2 s; try 0.8, 0.7, 0.6). Stick-response recordings now start only above 60 kt. Includes v1.1 (steady engine idle, autopilot recorder, per-screen rates with diagnostics on), the v1.0 pitch trim and v0.9 throttle changes. Replace plugins/fbw_a380_systems/64/win.xpl (keep a backup). Log.txt should show: XP11 compatibility candidate v1.2-pitch-tuning-20261205. Source commit: $env:GITHUB_SHA. Not simulator validated." | Set-Content out/README.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: xp11-v11-engine-idle-win
+          name: xp11-v12-pitch-tuning-win
           path: a380/out/*
           if-no-files-found: error

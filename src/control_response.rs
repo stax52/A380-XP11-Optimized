@@ -15,7 +15,11 @@ const BEFORE_S: f64 = 0.5;
 const AFTER_S: f64 = 4.0;
 const STEP: f64 = 0.25;
 const STEP_WINDOW_S: f64 = 0.25;
-const MAX_FILES: usize = 12;
+const MAX_FILES: usize = 24;
+/// Below this the aircraft is on the ground: flight control checks before
+/// takeoff used every one of the twelve recordings on the 5 December 2026 test
+/// flight, leaving none for the air.
+const MIN_IAS_KT: f32 = 60.0;
 
 #[derive(Clone, Copy)]
 struct Row {
@@ -72,7 +76,7 @@ impl ControlResponse {
                 let (start, rows) = self.recording.take().unwrap_or_default();
                 self.write(start, &rows);
             }
-        } else if stepped(&self.history, &row) {
+        } else if row.ias_kt > MIN_IAS_KT && stepped(&self.history, &row) {
             let mut rows: Vec<Row> = self.history.iter().copied().collect();
             rows.push(row);
             self.recording = Some((time, rows));

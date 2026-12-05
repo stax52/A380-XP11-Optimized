@@ -116,6 +116,7 @@ pub mod xp;
 // [slot modules: flight_controls] X-Plane's surfaces follow FlyByWire's actuators.
 mod control_response;
 mod autopilot_response;
+mod xp11_tuning;
 mod roll_power;
 mod flight_controls;
 mod handling;
@@ -3996,7 +3997,7 @@ pub unsafe extern "C" fn XPluginStart(
     let xplm_ref = &raw mut XPLM;
     *xplm_ref = Some(xplm);
     diag::start();
-    log("XP11 compatibility candidate v1.1-engine-idle-20261205 (engines hold FlyByWire's idle core speed; autopilot pitch recorder; v1.0 pitch trim kept)");
+    log("XP11 compatibility candidate v1.2-pitch-tuning-20261205 (live elevator_scale in Output/preferences/fbw_a380x_xp11_tuning.ini; v1.1 engine idle and autopilot recorder kept)");
     log(&format!("starting on {} {}, X-Plane at {:?}", std::env::consts::OS, std::env::consts::ARCH, xp::system_path()));
     #[cfg(feature = "js")]
     browser_screens::prepare_chromium();

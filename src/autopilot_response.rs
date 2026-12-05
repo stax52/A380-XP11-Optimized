@@ -41,6 +41,8 @@ pub struct ApFrame {
     pub elevator_deg: [f64; 2],
     pub ths_deg: f64,
     pub stick_pitch: f64,
+    /// `xp11_tuning::elevator_scale` this frame (1.0 on X-Plane 12).
+    pub elevator_scale: f64,
 }
 
 #[derive(Clone, Copy)]
@@ -148,17 +150,18 @@ impl AutopilotResponse {
         let Ok(mut f) = std::fs::File::create(&path) else { return };
         let _ = writeln!(
             f,
-            "t_rel_s,frame_s,ap,vertical_mode,stick_pitch,elev_order_l_deg,elev_order_r_deg,elev_l_deg,elev_r_deg,ths_deg,q_deg_s,theta_deg,nz_g,alpha_deg,ias_kt,vs_true_fpm,vs_xp_ind_fpm,alt_ft"
+            "t_rel_s,frame_s,ap,vertical_mode,elevator_scale,stick_pitch,elev_order_l_deg,elev_order_r_deg,elev_l_deg,elev_r_deg,ths_deg,q_deg_s,theta_deg,nz_g,alpha_deg,ias_kt,vs_true_fpm,vs_xp_ind_fpm,alt_ft"
         );
         for r in rows {
             let a = &r.ap;
             let _ = writeln!(
                 f,
-                "{:.4},{:.4},{},{:.0},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.4},{:.3},{:.2},{:.1},{:.1},{:.1}",
+                "{:.4},{:.4},{},{:.0},{:.2},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.4},{:.3},{:.2},{:.1},{:.1},{:.1}",
                 r.time - start,
                 r.delta,
                 a.engaged as u8,
                 a.vertical_mode,
+                a.elevator_scale,
                 a.stick_pitch,
                 a.elevator_order_deg[0],
                 a.elevator_order_deg[1],

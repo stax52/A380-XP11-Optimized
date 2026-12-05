@@ -890,6 +890,7 @@ impl FlightControls {
             elevator_deg: s.elevators_deg,
             ths_deg: s.ths_deg,
             stick_pitch: v[0],
+            elevator_scale: crate::xp11_tuning::elevator_scale(),
         };
         self.ap_response.update(xplm, v[3], v[4], ap);
         let r = &self.refs;
@@ -933,9 +934,12 @@ impl FlightControls {
             set(drawn, wing, v);
             set(aero, wing, v);
         };
+        // X-Plane 11 only, 1.0 unless the tuning file says otherwise
+        // (`xp11_tuning`): the aerodynamic elevator's strength, not the drawn one.
+        let elevator_scale = crate::xp11_tuning::elevator_scale();
         let set_both_pitch = |drawn: Option<DataRef>, aero: Option<DataRef>, wing: usize, v: f64| {
             set(drawn, wing, v);
-            set(aero, wing, -v);
+            set(aero, wing, -v * elevator_scale);
         };
         for side in [LEFT, RIGHT] {
             set_both(r.aileron1, r.aero_aileron1, WING3[side], s.ailerons_deg[side][0]);
