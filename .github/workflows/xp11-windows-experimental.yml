@@ -1,7 +1,7 @@
 name: XP11 v1.0.5 compatibility plugin
 on:
   push:
-    branches: [xp11/v1.0.5-compatibility, xp11/pitch-trim-fix, xp11/flight-test-2, xp11/flight-test-3]
+    branches: [xp11/v1.0.5-compatibility, xp11/pitch-trim-fix, xp11/flight-test-2, xp11/flight-test-3, xp11/ap-pitch-lab]
   workflow_dispatch:
 
 permissions:
@@ -52,6 +52,11 @@ jobs:
         shell: msys2 {0}
         working-directory: a380
         run: cargo test --locked --target x86_64-pc-windows-gnu --features js,native-displays --lib -- flight_controls::tests::stabiliser_maps_onto_x_planes_trim_travel flight_controls::tests::x_plane_11_
+      - name: XP11 autopilot pitch closed-loop lab
+        shell: msys2 {0}
+        working-directory: a380
+        run: |
+          cargo test --locked --target x86_64-pc-windows-gnu --features js,native-displays --lib -- prim::tests::xp11_autopilot_pitch_closed_loop_cases --nocapture
       - name: XP11 engine idle and autopilot recorder tests
         shell: msys2 {0}
         working-directory: a380

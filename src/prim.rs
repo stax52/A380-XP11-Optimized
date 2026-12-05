@@ -2803,6 +2803,229 @@ pub(crate) mod tests {
     /// and also the cold-start default (the converter's SASL init table
     /// writes 1 to `fbw/A32NX_OVHD_INTLT_ANN` at aircraft load), so getting
     /// the polarity backwards means a permanent lamp test from cold and dark
+    // -- X-Plane 11 autopilot pitch oscillation: closed-loop reproduction ------
+
+    /// The X-Plane 11 A380's short period near 220 kt IAS / 17,000 ft (287 kt
+    /// TAS), identified from the autopilot recording of the 5 December 2026
+    /// test flight (`autopilot_response`, ap_001_1943s.csv; least squares on
+    /// 60 s at 30 Hz, R^2 0.98 for q-dot and 0.99 for alpha-dot): per radian
+    /// of trailing-edge-down elevator, alpha and q in radians. Short period
+    /// with the elevator held: 1.25 rad/s, damping 0.57 -- an ordinary,
+    /// well-damped airframe. That flight ran `xp11_tuning::elevator_scale`
+    /// 0.7, so `MD` is per radian of *effective* (scaled) elevator.
+    const PLANT_ZA: f64 = -0.706;
+    const PLANT_ZQ: f64 = 0.972;
+    const PLANT_ZD: f64 = -0.098;
+    const PLANT_MA: f64 = -1.076;
+    const PLANT_MQ: f64 = -0.720;
+    const PLANT_MD: f64 = -1.963;
+    const PLANT_TAS_M_S: f64 = 148.0;
+    const PLANT_THETA0_DEG: f64 = 3.0;
+    const PLANT_ALPHA0_DEG: f64 = 3.0;
+
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum PitchMode {
+        Off,
+        VsUp,
+        AltHold,
+    }
+
+    #[derive(Clone, Copy, Debug)]
+    struct PitchCase {
+        name: &'static str,
+        dt: f64,
+        /// Multiplies `PLANT_MD`: 1/0.7 is the X-Plane 11 elevator unscaled.
+        elevator_power: f64,
+        /// First-order elevator actuator lag, s (rate limited to 40 deg/s).
+        actuator_tau_s: f64,
+        /// FlyByWire's ADR barometric vertical speed lag, s (1.0 in
+        /// navigation/adirs.rs, VERTICAL_SPEED_TIME_CONSTANT).
+        baro_vs_tau_s: f64,
+        /// Frames between the aircraft's state and the IR/ADR words the
+        /// computers read (the plugin's PRIMs read last frame's ADIRS output).
+        sensor_delay_frames: usize,
+        mode: PitchMode,
+    }
+
+    #[derive(Clone, Copy, Default, Debug)]
+    struct PitchSensors {
+        pitch_deg: f64,
+        alpha_deg: f64,
+        q_deg_s: f64,
+        nz_g: f64,
+        vs_fpm: f64,
+        vs_baro_fpm: f64,
+        h_ft: f64,
+        fpa_deg: f64,
+    }
+
+    #[derive(Default)]
+    struct PitchPlant {
+        alpha: f64,
+        q: f64,
+        theta: f64,
+        h_ft: f64,
+        delta: f64,
+        vs_baro_fpm: f64,
+    }
+
+    impl PitchPlant {
+        fn step(&mut self, order_te_down_deg: f64, c: &PitchCase) -> PitchSensors {
+            let dt = c.dt;
+            let target = order_te_down_deg.to_radians();
+            let k = if c.actuator_tau_s > 0. { dt / (dt + c.actuator_tau_s) } else { 1. };
+            let max_step = 40f64.to_radians() * dt;
+            self.delta += ((target - self.delta) * k).clamp(-max_step, max_step);
+            let adot = PLANT_ZA * self.alpha + PLANT_ZQ * self.q + PLANT_ZD * self.delta;
+            let qdot = PLANT_MA * self.alpha + PLANT_MQ * self.q + PLANT_MD * c.elevator_power * self.delta;
+            self.alpha += adot * dt;
+            self.q += qdot * dt;
+            self.theta += self.q * dt;
+            let gamma = self.theta - self.alpha;
+            let vs_fpm = PLANT_TAS_M_S * gamma.sin() * 196.850_4;
+            self.h_ft += vs_fpm / 60. * dt;
+            let kb = if c.baro_vs_tau_s > 0. { dt / (dt + c.baro_vs_tau_s) } else { 1. };
+            self.vs_baro_fpm += (vs_fpm - self.vs_baro_fpm) * kb;
+            PitchSensors {
+                pitch_deg: PLANT_THETA0_DEG + self.theta.to_degrees(),
+                alpha_deg: PLANT_ALPHA0_DEG + self.alpha.to_degrees(),
+                q_deg_s: self.q.to_degrees(),
+                nz_g: gamma.cos() + PLANT_TAS_M_S * (self.q - adot) / 9.81,
+                vs_fpm,
+                vs_baro_fpm: self.vs_baro_fpm,
+                h_ft: self.h_ft,
+                fpa_deg: gamma.to_degrees(),
+            }
+        }
+    }
+
+    fn feed_pitch(rig: &mut Rig, s: &PitchSensors, delta_te_down_deg: f64) {
+        for n in 1..=3 {
+            let adr = |x: &str| format!("A32NX_ADIRS_ADR_{n}_{x}");
+            rig.vars.word(&adr("ALTITUDE"), s.h_ft as f32);
+            rig.vars.word(&adr("BARO_CORRECTED_ALTITUDE_1"), s.h_ft as f32);
+            rig.vars.word(&adr("BARO_CORRECTED_ALTITUDE_2"), s.h_ft as f32);
+            rig.vars.word(&adr("BAROMETRIC_VERTICAL_SPEED"), s.vs_baro_fpm as f32);
+            rig.vars.word(&adr("ANGLE_OF_ATTACK"), s.alpha_deg as f32);
+            let ir = |x: &str| format!("A32NX_ADIRS_IR_{n}_{x}");
+            rig.vars.word(&ir("PITCH"), s.pitch_deg as f32);
+            rig.vars.word(&ir("BODY_PITCH_RATE"), s.q_deg_s as f32);
+            rig.vars.word(&ir("PITCH_ATT_RATE"), s.q_deg_s as f32);
+            rig.vars.word(&ir("BODY_NORMAL_ACC"), s.nz_g as f32);
+            rig.vars.word(&ir("VERTICAL_SPEED"), s.vs_fpm as f32);
+            rig.vars.word(&ir("FLIGHT_PATH_ANGLE"), s.fpa_deg as f32);
+        }
+        rig.readings.nz_g = s.nz_g;
+        rig.readings.body_rotation_velocity_rad_s = crate::sensors::body_rotation_velocity_rad_s(0., s.q_deg_s.to_radians(), 0.);
+        let hyd = (20. - delta_te_down_deg) / 50.;
+        for side in ["LEFT", "RIGHT"] {
+            for part in ["OUTWARD", "INWARD"] {
+                rig.vars.set(&format!("A32NX_HYD_ELEV_{side}_{part}_DEFLECTION"), hyd);
+            }
+        }
+    }
+
+    fn tick_dt(rig: &mut Rig, events: &[Event], dt: f64) {
+        let mut inputs = EventInputs::default();
+        for e in events {
+            inputs.apply(*e);
+        }
+        rig.buses = rig.prims.update_with(&mut rig.vars, &rig.readings, &inputs, dt, rig.time, &[]);
+        let (eec, outs) = step_fadecs(&mut rig.fadecs, &rig.buses, false, rig.ias, dt, rig.time, &mut rig.n1);
+        rig.fadec_out = outs;
+        rig.prims.update_after_fadecs(&mut rig.vars, eec);
+        rig.time += dt;
+    }
+
+    /// Flies one case: 20 s hands off, a 1 deg/s pitch-rate kick, the
+    /// autopilot engaged (or not), 70 s more. Returns the load factor's
+    /// peak-to-peak in 10..20 s and 60..70 s after the kick, and a log line.
+    fn fly_pitch_case(c: &PitchCase) -> (f64, f64, String) {
+        let mut rig = Rig::new(false, 220., 2_500.);
+        let mut plant = PitchPlant { h_ft: 10_000., ..Default::default() };
+        let mut history: std::collections::VecDeque<PitchSensors> = Default::default();
+        let order_name = "A32NX_LEFT_INBOARD_ELEV_GREEN_COMMANDED_POSITION";
+        let mut order = 0.;
+        let mut step = |rig: &mut Rig, plant: &mut PitchPlant, order: &mut f64, events: &[Event]| {
+            let s = plant.step(*order, c);
+            history.push_back(s);
+            while history.len() > c.sensor_delay_frames + 1 {
+                history.pop_front();
+            }
+            let seen = *history.front().unwrap();
+            feed_pitch(rig, &seen, plant.delta.to_degrees());
+            tick_dt(rig, events, c.dt);
+            *order = rig.vars.value(order_name);
+            s
+        };
+        let frames = |secs: f64| (secs / c.dt).round() as usize;
+        for _ in 0..frames(20.) {
+            step(&mut rig, &mut plant, &mut order, &[]);
+        }
+        plant.q += 1f64.to_radians();
+        let engage: Vec<Event> = match c.mode {
+            PitchMode::Off => vec![],
+            PitchMode::VsUp => vec![Event::FcuAltSet(20_000.), Event::FcuVsSet(1_500.), Event::FcuVsPull, Event::FcuAp1Push],
+            PitchMode::AltHold => vec![Event::FcuAltSet(10_000.), Event::FcuAp1Push],
+        };
+        step(&mut rig, &mut plant, &mut order, &engage);
+        let mut nz = Vec::new();
+        let mut max_order: f64 = 0.;
+        for _ in 0..frames(70.) {
+            let s = step(&mut rig, &mut plant, &mut order, &[]);
+            nz.push(s.nz_g);
+            max_order = max_order.max(order.abs());
+            assert!(s.nz_g.is_finite() && order.is_finite());
+        }
+        let p2p = |a: f64, b: f64| {
+            let w = &nz[frames(a)..frames(b)];
+            w.iter().cloned().fold(f64::MIN, f64::max) - w.iter().cloned().fold(f64::MAX, f64::min)
+        };
+        let (early, late) = (p2p(10., 20.), p2p(60., 70.));
+        let line = format!(
+            "XP11PITCH {:<34} ap {} vmode {:>2} | nz p-p {:.3} -> {:.3} g (x{:.2}) | max elevator order {:.1} deg | alt {:.0} ft",
+            c.name,
+            rig.vars.value("A32NX_AUTOPILOT_ACTIVE"),
+            rig.vars.value("A32NX_FMA_VERTICAL_MODE"),
+            early,
+            late,
+            late / early.max(1e-6),
+            max_order,
+            plant.h_ft,
+        );
+        (early, late, line)
+    }
+
+    #[test]
+    fn xp11_autopilot_pitch_closed_loop_cases() {
+        let base = PitchCase {
+            name: "baseline 30Hz scale0.7",
+            dt: 1. / 30.,
+            elevator_power: 1.0,
+            actuator_tau_s: 0.08,
+            baro_vs_tau_s: 1.0,
+            sensor_delay_frames: 1,
+            mode: PitchMode::VsUp,
+        };
+        let cases = [
+            PitchCase { name: "manual hands-off", mode: PitchMode::Off, ..base },
+            base,
+            PitchCase { name: "alt hold", mode: PitchMode::AltHold, ..base },
+            PitchCase { name: "elevator unscaled (1/0.7)", elevator_power: 1. / 0.7, ..base },
+            PitchCase { name: "elevator x0.5", elevator_power: 0.5, ..base },
+            PitchCase { name: "no sensor delay", sensor_delay_frames: 0, ..base },
+            PitchCase { name: "sensor delay 3 frames", sensor_delay_frames: 3, ..base },
+            PitchCase { name: "baro VS no lag", baro_vs_tau_s: 0., ..base },
+            PitchCase { name: "actuator tau 0.02", actuator_tau_s: 0.02, ..base },
+            PitchCase { name: "20 Hz", dt: 0.05, ..base },
+            PitchCase { name: "60 Hz", dt: 1. / 60., ..base },
+        ];
+        for c in &cases {
+            let (_, _, line) = fly_pitch_case(c);
+            println!("{line}");
+        }
+    }
+
     /// onward -- this is the regression `b()` (a plain `!= 0` boolean cast)
     /// produced.
     #[test]
