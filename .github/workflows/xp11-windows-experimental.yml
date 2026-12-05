@@ -74,9 +74,9 @@ jobs:
           Copy-Item target/x86_64-pc-windows-gnu/release/fbw_a380_systems.dll out/win.xpl
           $hash = (Get-FileHash out/win.xpl -Algorithm SHA256).Hash
           "SHA256: $hash" | Set-Content out/SHA256.txt
-          "Experimental v1.2 XP11 pitch-tuning candidate: adds a live X-Plane 11 elevator strength setting, elevator_scale in Output/preferences/fbw_a380x_xp11_tuning.ini (created on first start with 1.0 = unchanged; edit while flying, read every 2 s; try 0.8, 0.7, 0.6). Stick-response recordings now start only above 60 kt. Includes v1.1 (steady engine idle, autopilot recorder, per-screen rates with diagnostics on), the v1.0 pitch trim and v0.9 throttle changes. Replace plugins/fbw_a380_systems/64/win.xpl (keep a backup). Log.txt should show: XP11 compatibility candidate v1.2-pitch-tuning-20261205. Source commit: $env:GITHUB_SHA. Not simulator validated." | Set-Content out/README.txt
+          "Experimental v1.3 XP11 autopilot pitch candidate: the flight computers now see the aircraft's attitude, pitch rate and load factor from the current frame instead of one frame late, which made the autopilot pitch loop oscillate and drop out on X-Plane 11 (fixed in an offline closed-loop simulation; not yet flown). Keeps v1.2 (elevator_scale in Output/preferences/fbw_a380x_xp11_tuning.ini, leave it at 1.0), v1.1 (steady engine idle, autopilot recorder) and the v1.0 pitch trim. Replace plugins/fbw_a380_systems/64/win.xpl (keep a backup). Log.txt should show: XP11 compatibility candidate v1.3-ap-pitch-20261206. Source commit: $env:GITHUB_SHA. Not simulator validated." | Set-Content out/README.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: xp11-v12-pitch-tuning-win
+          name: xp11-v13-ap-pitch-win
           path: a380/out/*
           if-no-files-found: error

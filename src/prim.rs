@@ -661,6 +661,7 @@ impl Prims {
         }
         for i in 0..3 {
             self.update_adirs(vars, i);
+            self.freshen_ir_attitude(vars, i, readings.nz_g);
         }
         self.update_fqms(vars);
         self.update_tcas(vars);
@@ -794,6 +795,62 @@ impl Prims {
         r.pitch_att_rate_deg_s = ir(&mut self.names, vars, "PITCH_ATT_RATE");
         r.roll_att_rate_deg_s = ir(&mut self.names, vars, "ROLL_ATT_RATE");
         r.inertial_vertical_speed_ft_s = ir(&mut self.names, vars, "VERTICAL_SPEED");
+    }
+
+    /// The IR attitude words as FlyByWire's ADIRS will compute them later this
+    /// frame, instead of as it computed them last frame.
+    ///
+    /// The plugin runs the PRIMs before the systems tick (lib.rs), so the IR
+    /// words `update_adirs` reads are last frame's: the pitch loop saw the
+    /// aircraft one frame late. With the elevator actuators' own lag that was
+    /// enough, on the X-Plane 11 A380 at ~30 fps, for the autopilot's pitch
+    /// loop to oscillate on a ~3.2 s cycle that grew until the autopilot
+    /// dropped out (test flights of 5 December 2026; reproduced, and cured by
+    /// this alone, in `tests::xp11_autopilot_pitch_closed_loop_cases`).
+    ///
+    /// This frame's sensed values are already there: `physics::adirs` wrote
+    /// `A32NX_ADIRS_SENSED_<n>_*` at the start of the frame, before the
+    /// PRIMs, and FlyByWire's ADIRS turns them into these words with the
+    /// formulas repeated here (navigation/adirs.rs `update_attitude_values`:
+    /// pitch, roll and the x/z rates negated, the attitude rates through the
+    /// inverse body transform). The normal acceleration it computes from
+    /// `ACCELERATION BODY Y` plus gravity, which lib.rs builds from
+    /// X-Plane's `g_nrml` (`sensors::kinematic_body_y_ft_s2`), so it is that
+    /// `g_nrml` itself, as the readings carry it. Only a word FlyByWire's
+    /// ADIRS currently reports as normal operation is refreshed, and only
+    /// from a unit whose sensed data is valid: alignment, failures and power
+    /// keep whatever status the ADIRS gave the word.
+    fn freshen_ir_attitude<V: VariableRegistry + SimulatorReaderWriter>(&mut self, vars: &mut V, i: usize, nz_g: f64) {
+        let n = i + 1;
+        let mut sensed = |s: &str| self.names.get(vars, &format!("A32NX_ADIRS_SENSED_{n}_{s}"));
+        if sensed("VALID") == 0. {
+            return;
+        }
+        let pitch = -sensed("PITCH");
+        let roll = -sensed("ROLL");
+        let p = -sensed("BODY_ROTATION_RATE_Z");
+        let q = -sensed("BODY_ROTATION_RATE_X");
+        let r = sensed("BODY_ROTATION_RATE_Y");
+        if ![pitch, roll, p, q, r].iter().all(|v| v.is_finite()) || pitch.abs() >= 89.9 {
+            return;
+        }
+        let (sin_roll, cos_roll) = roll.to_radians().sin_cos();
+        let (tan_pitch, cos_pitch) = (pitch.to_radians().tan(), pitch.to_radians().cos());
+        let fresh = |word: &mut BaseArinc429, value: f64| {
+            if word.SSM == SSM_NO && value.is_finite() {
+                word.Data = value as f32;
+            }
+        };
+        let w = &mut self.ir[i];
+        fresh(&mut w.pitch_angle_deg, pitch);
+        fresh(&mut w.roll_angle_deg, roll);
+        fresh(&mut w.body_pitch_rate_deg_s, q);
+        fresh(&mut w.body_roll_rate_deg_s, p);
+        fresh(&mut w.body_yaw_rate_deg_s, r);
+        fresh(&mut w.pitch_att_rate_deg_s, q * cos_roll - r * sin_roll);
+        fresh(&mut w.roll_att_rate_deg_s, p + (q * sin_roll + r * cos_roll) * tan_pitch);
+        fresh(&mut w.track_angle_rate_deg_s, (r * cos_roll + q * sin_roll) / cos_pitch);
+        fresh(&mut w.body_normal_accel_g, nz_g);
     }
 
     fn update_fqms<V: VariableRegistry + SimulatorReaderWriter>(&mut self, vars: &mut V) {
@@ -2844,6 +2901,9 @@ pub(crate) mod tests {
         /// Frames between the aircraft's state and the IR/ADR words the
         /// computers read (the plugin's PRIMs read last frame's ADIRS output).
         sensor_delay_frames: usize,
+        /// Whether this frame's `ADIRS_SENSED_<n>_*` are valid, which lets
+        /// `Prims::freshen_ir_attitude` replace the stale attitude words.
+        sensed: bool,
         mode: PitchMode,
     }
 
@@ -2899,7 +2959,12 @@ pub(crate) mod tests {
         }
     }
 
-    fn feed_pitch(rig: &mut Rig, s: &PitchSensors, delta_te_down_deg: f64) {
+    /// `s` is what the IR/ADR words say (`sensor_delay_frames` old, as the
+    /// plugin's PRIMs read last frame's ADIRS output); `now` is this frame's
+    /// aircraft, which the readings and, when `sensed` is on, the
+    /// `ADIRS_SENSED_<n>_*` values carry, as `physics::adirs` writes them
+    /// before the PRIMs run.
+    fn feed_pitch(rig: &mut Rig, s: &PitchSensors, now: &PitchSensors, sensed: bool, delta_te_down_deg: f64) {
         for n in 1..=3 {
             let adr = |x: &str| format!("A32NX_ADIRS_ADR_{n}_{x}");
             rig.vars.word(&adr("ALTITUDE"), s.h_ft as f32);
@@ -2915,8 +2980,17 @@ pub(crate) mod tests {
             rig.vars.word(&ir("VERTICAL_SPEED"), s.vs_fpm as f32);
             rig.vars.word(&ir("FLIGHT_PATH_ANGLE"), s.fpa_deg as f32);
         }
-        rig.readings.nz_g = s.nz_g;
-        rig.readings.body_rotation_velocity_rad_s = crate::sensors::body_rotation_velocity_rad_s(0., s.q_deg_s.to_radians(), 0.);
+        for n in 1..=3 {
+            let v = |x: &str| format!("A32NX_ADIRS_SENSED_{n}_{x}");
+            rig.vars.set(&v("VALID"), if sensed { 1. } else { 0. });
+            rig.vars.set(&v("PITCH"), -now.pitch_deg);
+            rig.vars.set(&v("ROLL"), 0.);
+            rig.vars.set(&v("BODY_ROTATION_RATE_X"), -now.q_deg_s);
+            rig.vars.set(&v("BODY_ROTATION_RATE_Y"), 0.);
+            rig.vars.set(&v("BODY_ROTATION_RATE_Z"), 0.);
+        }
+        rig.readings.nz_g = now.nz_g;
+        rig.readings.body_rotation_velocity_rad_s = crate::sensors::body_rotation_velocity_rad_s(0., now.q_deg_s.to_radians(), 0.);
         let hyd = (20. - delta_te_down_deg) / 50.;
         for side in ["LEFT", "RIGHT"] {
             for part in ["OUTWARD", "INWARD"] {
@@ -2940,7 +3014,7 @@ pub(crate) mod tests {
     /// Flies one case: 20 s hands off, a 1 deg/s pitch-rate kick, the
     /// autopilot engaged (or not), 70 s more. Returns the load factor's
     /// peak-to-peak in 10..20 s and 60..70 s after the kick, and a log line.
-    fn fly_pitch_case(c: &PitchCase) -> (f64, f64, String) {
+    fn fly_pitch_case(c: &PitchCase) -> (f64, f64, bool, String) {
         let mut rig = Rig::new(false, 220., 2_500.);
         let mut plant = PitchPlant { h_ft: 10_000., ..Default::default() };
         let mut history: std::collections::VecDeque<PitchSensors> = Default::default();
@@ -2953,7 +3027,7 @@ pub(crate) mod tests {
                 history.pop_front();
             }
             let seen = *history.front().unwrap();
-            feed_pitch(rig, &seen, plant.delta.to_degrees());
+            feed_pitch(rig, &seen, &s, c.sensed, plant.delta.to_degrees());
             tick_dt(rig, events, c.dt);
             *order = rig.vars.value(order_name);
             s
@@ -2982,6 +3056,7 @@ pub(crate) mod tests {
             w.iter().cloned().fold(f64::MIN, f64::max) - w.iter().cloned().fold(f64::MAX, f64::min)
         };
         let (early, late) = (p2p(10., 20.), p2p(60., 70.));
+        let ap_engaged = rig.vars.value("A32NX_AUTOPILOT_ACTIVE") != 0.;
         let line = format!(
             "XP11PITCH {:<34} ap {} vmode {:>2} | nz p-p {:.3} -> {:.3} g (x{:.2}) | max elevator order {:.1} deg | alt {:.0} ft",
             c.name,
@@ -2993,37 +3068,54 @@ pub(crate) mod tests {
             max_order,
             plant.h_ft,
         );
-        (early, late, line)
+        (early, late, ap_engaged, line)
     }
 
     #[test]
     fn xp11_autopilot_pitch_closed_loop_cases() {
-        let base = PitchCase {
-            name: "baseline 30Hz scale0.7",
+        // As the plugin runs: 30 Hz, last frame's IR words, this frame's
+        // sensed values and readings, the elevator as measured.
+        let fixed = PitchCase {
+            name: "fixed: V/S 30 Hz",
             dt: 1. / 30.,
             elevator_power: 1.0,
             actuator_tau_s: 0.08,
             baro_vs_tau_s: 1.0,
             sensor_delay_frames: 1,
+            sensed: true,
             mode: PitchMode::VsUp,
         };
-        let cases = [
-            PitchCase { name: "manual hands-off", mode: PitchMode::Off, ..base },
-            base,
-            PitchCase { name: "alt hold", mode: PitchMode::AltHold, ..base },
-            PitchCase { name: "elevator unscaled (1/0.7)", elevator_power: 1. / 0.7, ..base },
-            PitchCase { name: "elevator x0.5", elevator_power: 0.5, ..base },
-            PitchCase { name: "no sensor delay", sensor_delay_frames: 0, ..base },
-            PitchCase { name: "sensor delay 3 frames", sensor_delay_frames: 3, ..base },
-            PitchCase { name: "baro VS no lag", baro_vs_tau_s: 0., ..base },
-            PitchCase { name: "actuator tau 0.02", actuator_tau_s: 0.02, ..base },
-            PitchCase { name: "20 Hz", dt: 0.05, ..base },
-            PitchCase { name: "60 Hz", dt: 1. / 60., ..base },
+        let before = PitchCase { name: "before: V/S 30 Hz, stale IR", sensed: false, ..fixed };
+        let must_hold = [
+            fixed,
+            PitchCase { name: "fixed: altitude hold", mode: PitchMode::AltHold, ..fixed },
+            PitchCase { name: "fixed: 20 Hz", dt: 0.05, ..fixed },
+            PitchCase { name: "fixed: 60 Hz", dt: 1. / 60., ..fixed },
+            PitchCase { name: "fixed: elevator unscaled (1/0.7)", elevator_power: 1. / 0.7, ..fixed },
+            PitchCase { name: "fixed: slower actuator (0.12 s)", actuator_tau_s: 0.12, ..fixed },
+            PitchCase { name: "fixed: manual hands-off", mode: PitchMode::Off, ..fixed },
         ];
-        for c in &cases {
-            let (_, _, line) = fly_pitch_case(c);
+        let info = [
+            before,
+            PitchCase { name: "before: altitude hold", mode: PitchMode::AltHold, ..before },
+            PitchCase { name: "before: elevator unscaled (1/0.7)", elevator_power: 1. / 0.7, ..before },
+            PitchCase { name: "ideal: no delay at all", sensor_delay_frames: 0, sensed: false, ..fixed },
+            PitchCase { name: "before: baro VS without lag", baro_vs_tau_s: 0., ..before },
+        ];
+        for c in &info {
+            let (_, _, _, line) = fly_pitch_case(c);
             println!("{line}");
         }
+        let mut failures = Vec::new();
+        for c in &must_hold {
+            let (early, late, engaged, line) = fly_pitch_case(c);
+            println!("{line}");
+            let calm = late <= early.max(0.02) && late < 0.05;
+            if (c.mode != PitchMode::Off && !engaged) || !calm {
+                failures.push(line);
+            }
+        }
+        assert!(failures.is_empty(), "autopilot pitch loop not calm with fresh IR attitude:\n{}", failures.join("\n"));
     }
 
     /// onward -- this is the regression `b()` (a plain `!= 0` boolean cast)
