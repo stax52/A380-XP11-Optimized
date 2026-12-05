@@ -2905,6 +2905,9 @@ pub(crate) mod tests {
         /// `Prims::freshen_ir_attitude` replace the stale attitude words.
         sensed: bool,
         mode: PitchMode,
+        /// Prints a timeline (XP11TRACE) every 0.5 s and at every autopilot
+        /// or protection change.
+        trace: bool,
     }
 
     #[derive(Clone, Copy, Default, Debug)]
@@ -3045,11 +3048,34 @@ pub(crate) mod tests {
         step(&mut rig, &mut plant, &mut order, &engage);
         let mut nz = Vec::new();
         let mut max_order: f64 = 0.;
-        for _ in 0..frames(70.) {
+        let mut last_flags = (f64::NAN, 0u8, 0u8, 0u8, 0u8);
+        for k in 0..frames(70.) {
             let s = step(&mut rig, &mut plant, &mut order, &[]);
             nz.push(s.nz_g);
             max_order = max_order.max(order.abs());
             assert!(s.nz_g.is_finite() && order.is_finite());
+            if c.trace {
+                let l = rig.prims.prim_fctl_logic_outputs()[0];
+                let flags = (
+                    rig.vars.value("A32NX_AUTOPILOT_ACTIVE"),
+                    l.ap_authorised,
+                    l.protection_ap_disconnect,
+                    l.high_alpha_prot_active,
+                    l.high_speed_prot_active,
+                );
+                let t = (k + 1) as f64 * c.dt;
+                let tick = (k + 1) % frames(0.5).max(1) == 0;
+                if tick || flags != last_flags {
+                    println!(
+                        "XP11TRACE {:<26} t {:5.2} ap {} auth {} apdisc {} aprot {} hsp {} vmode {:>2} | nz {:6.3} q {:6.2} theta {:6.2} alpha {:6.2} (prot {:5.2}) | order {:6.2} elev {:6.2} | vs {:6.0} baro {:6.0}",
+                        c.name, t, flags.0, flags.1, flags.2, flags.3, flags.4,
+                        rig.vars.value("A32NX_FMA_VERTICAL_MODE"),
+                        s.nz_g, s.q_deg_s, s.pitch_deg, s.alpha_deg, l.alpha_prot_deg,
+                        order, plant.delta.to_degrees(), s.vs_fpm, s.vs_baro_fpm,
+                    );
+                }
+                last_flags = flags;
+            }
         }
         let p2p = |a: f64, b: f64| {
             let w = &nz[frames(a)..frames(b)];
@@ -3084,6 +3110,7 @@ pub(crate) mod tests {
             sensor_delay_frames: 1,
             sensed: true,
             mode: PitchMode::VsUp,
+            trace: false,
         };
         let before = PitchCase { name: "before: V/S 30 Hz, stale IR", sensed: false, ..fixed };
         let must_hold = [
@@ -3096,6 +3123,17 @@ pub(crate) mod tests {
             PitchCase { name: "fixed: manual hands-off", mode: PitchMode::Off, ..fixed },
         ];
         let info = [
+            PitchCase { name: "trace: fixed 60 Hz", dt: 1. / 60., trace: true, ..fixed },
+            PitchCase { name: "trace: fixed actuator 0.12", actuator_tau_s: 0.12, trace: true, ..fixed },
+            PitchCase { name: "trace: fixed 30 Hz", trace: true, ..fixed },
+            PitchCase { name: "ideal: 60 Hz", dt: 1. / 60., sensor_delay_frames: 0, sensed: false, ..fixed },
+            PitchCase { name: "ideal: actuator 0.12", actuator_tau_s: 0.12, sensor_delay_frames: 0, sensed: false, ..fixed },
+            PitchCase { name: "fixed: 60 Hz manual", dt: 1. / 60., mode: PitchMode::Off, ..fixed },
+            PitchCase { name: "fixed: 45 Hz", dt: 1. / 45., ..fixed },
+            PitchCase { name: "fixed: 40 Hz", dt: 1. / 40., ..fixed },
+            PitchCase { name: "fixed: actuator 0.10", actuator_tau_s: 0.10, ..fixed },
+            PitchCase { name: "fixed: 60 Hz elevator x0.7", dt: 1. / 60., elevator_power: 0.7, ..fixed },
+            PitchCase { name: "fixed: actuator 0.12 elev x0.7", actuator_tau_s: 0.12, elevator_power: 0.7, ..fixed },
             before,
             PitchCase { name: "before: altitude hold", mode: PitchMode::AltHold, ..before },
             PitchCase { name: "before: elevator unscaled (1/0.7)", elevator_power: 1. / 0.7, ..before },
