@@ -33,6 +33,14 @@
 //! changes nothing slower than that (approach, flare). In the lab, carried to
 //! those flights' conditions, this damps the loop at FL230 and FL350 with up to
 //! twice the elevator lag fitted to the flight.
+//!
+//! `pitch_stick_curve` (default 0.5) softens the sidestick's pitch axis around
+//! the centre for hand flying: FlyByWire's normal law asks a load factor in
+//! proportion to the stick (about 0.1 g for a tenth of travel), and on the
+//! 6 December flight a tenth of a desktop joystick's travel -- the size of
+//! nearly every correction flown -- pitched the aircraft at 0.4-1 deg/s. The
+//! curve is [`stick_curve`]: small inputs get half the effect, full deflection
+//! is unchanged (rotation, flare, protections).
 
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -46,7 +54,12 @@ elevator_scale=1.0\n\
 ; autopilot_elevator_scale: the elevator strength while the autopilot flies (0.45 = a little under half).\n\
 autopilot_elevator_scale=0.45\n\
 ; autopilot_pitch_gain_max: the most load factor (g) the autopilot asks per degree of pitch error.\n\
-autopilot_pitch_gain_max=0.2\n";
+autopilot_pitch_gain_max=0.2\n\
+; pitch_stick_curve: 0 = linear stick; 0.5 = small pitch inputs half as strong, full deflection unchanged.\n\
+pitch_stick_curve=0.5\n";
+
+/// `pitch_stick_curve` when the file does not set it.
+pub const PITCH_STICK_CURVE: f64 = 0.5;
 
 /// `autopilot_pitch_gain_max` when the file does not set it: FlyByWire's
 /// autopilot asks 0.5 g per degree of pitch error from 300 kt true airspeed
@@ -63,6 +76,7 @@ struct State {
     elevator_scale: f64,
     autopilot_elevator_scale: f64,
     autopilot_pitch_gain_max: f64,
+    pitch_stick_curve: f64,
     template_written: bool,
 }
 
@@ -71,6 +85,7 @@ static STATE: Mutex<State> = Mutex::new(State {
     elevator_scale: 1.0,
     autopilot_elevator_scale: AUTOPILOT_ELEVATOR_SCALE,
     autopilot_pitch_gain_max: AUTOPILOT_PITCH_GAIN_MAX,
+    pitch_stick_curve: PITCH_STICK_CURVE,
     template_written: false,
 });
 
@@ -103,6 +118,35 @@ pub fn parse_autopilot_pitch_gain_max(text: &str) -> f64 {
         .map_or(AUTOPILOT_PITCH_GAIN_MAX, |v| v.clamp(0.1, 0.5))
 }
 
+/// The `pitch_stick_curve` in `text`, clamped to 0..0.9, or
+/// [`PITCH_STICK_CURVE`] when absent or unreadable.
+pub fn parse_pitch_stick_curve(text: &str) -> f64 {
+    crate::efb::parse_ini(text)
+        .get("pitch_stick_curve")
+        .and_then(|v| v.trim().replace(',', ".").parse::<f64>().ok())
+        .filter(|v| v.is_finite())
+        .map_or(PITCH_STICK_CURVE, |v| v.clamp(0., 0.9))
+}
+
+/// A stick axis (-1..1, after the dead band) through a curve of strength
+/// `k`: `x * ((1 - k) + k * x^2)`. Odd, rising, -1/0/1 kept; around the
+/// centre it has `1 - k` of the linear stick's effect, at half travel
+/// `1 - 0.75 k`.
+pub fn stick_curve(x: f64, k: f64) -> f64 {
+    if !x.is_finite() {
+        return 0.;
+    }
+    let x = x.clamp(-1., 1.);
+    let k = if k.is_finite() { k.clamp(0., 0.9) } else { 0. };
+    x * ((1. - k) + k * x * x)
+}
+
+/// The pitch stick curve: none on X-Plane 12, else the file's value or
+/// [`PITCH_STICK_CURVE`].
+pub fn pitch_stick_curve() -> f64 {
+    scales().3
+}
+
 /// The elevator scale for this frame: 1.0 on X-Plane 12, else the file's value.
 pub fn elevator_scale() -> f64 {
     scales().0
@@ -121,11 +165,11 @@ pub fn autopilot_elevator_scale() -> f64 {
     scales().1
 }
 
-fn scales() -> (f64, f64, f64) {
+fn scales() -> (f64, f64, f64, f64) {
     if !crate::xp11_shim::is_xp11() {
-        return (1.0, 1.0, f64::INFINITY);
+        return (1.0, 1.0, f64::INFINITY, 0.);
     }
-    let Ok(mut s) = STATE.lock() else { return (1.0, 1.0, f64::INFINITY) };
+    let Ok(mut s) = STATE.lock() else { return (1.0, 1.0, f64::INFINITY, 0.) };
     if s.checked_at.is_none_or(|t| t.elapsed() >= RELOAD) {
         s.checked_at = Some(Instant::now());
         let text = match std::fs::read_to_string(FILE) {
@@ -153,8 +197,13 @@ fn scales() -> (f64, f64, f64) {
             crate::log(&format!("xp11 tuning: autopilot_pitch_gain_max {:.2} (was {:.2})", v, s.autopilot_pitch_gain_max));
             s.autopilot_pitch_gain_max = v;
         }
+        let v = parse_pitch_stick_curve(&text);
+        if (v - s.pitch_stick_curve).abs() > 1e-9 {
+            crate::log(&format!("xp11 tuning: pitch_stick_curve {:.2} (was {:.2})", v, s.pitch_stick_curve));
+            s.pitch_stick_curve = v;
+        }
     }
-    (s.elevator_scale, s.autopilot_elevator_scale, s.autopilot_pitch_gain_max)
+    (s.elevator_scale, s.autopilot_elevator_scale, s.autopilot_pitch_gain_max, s.pitch_stick_curve)
 }
 
 /// Hands [`autopilot_pitch_gain_max`] to the PRIMs when it changes (and once
@@ -230,6 +279,40 @@ mod tests {
         assert_eq!(parse_autopilot_pitch_gain_max("autopilot_pitch_gain_max=0.01"), 0.1);
         assert_eq!(parse_autopilot_pitch_gain_max("autopilot_pitch_gain_max=2"), 0.5);
         assert_eq!(parse_autopilot_elevator_scale("autopilot_pitch_gain_max=0.2"), AUTOPILOT_ELEVATOR_SCALE);
+    }
+
+    #[test]
+    fn the_pitch_stick_curve_is_read_clamped_and_defaults_to_one_half() {
+        assert_eq!(parse_pitch_stick_curve(""), PITCH_STICK_CURVE);
+        assert_eq!(parse_pitch_stick_curve(TEMPLATE), PITCH_STICK_CURVE);
+        assert_eq!(parse_pitch_stick_curve("pitch_stick_curve = 0,3"), 0.3);
+        assert_eq!(parse_pitch_stick_curve("pitch_stick_curve=0"), 0.);
+        assert_eq!(parse_pitch_stick_curve("pitch_stick_curve=-1"), 0.);
+        assert_eq!(parse_pitch_stick_curve("pitch_stick_curve=5"), 0.9);
+    }
+
+    #[test]
+    fn the_stick_curve_softens_the_centre_and_keeps_full_deflection() {
+        for k in [0., 0.3, 0.5, 0.9] {
+            assert_eq!(stick_curve(0., k), 0.);
+            assert!((stick_curve(1., k) - 1.).abs() < 1e-12);
+            assert!((stick_curve(-1., k) + 1.).abs() < 1e-12);
+            let mut last = -1.0;
+            for i in -100..=100 {
+                let x = i as f64 / 100.;
+                let y = stick_curve(x, k);
+                assert!((y + stick_curve(-x, k)).abs() < 1e-12, "odd");
+                assert!(y >= last - 1e-12, "rising");
+                assert!(y.abs() <= x.abs() + 1e-12, "never stronger than linear");
+                last = y;
+            }
+        }
+        // A tenth of travel: half the effect at 0.5; half travel: 0.625 of it.
+        assert!((stick_curve(0.1, 0.5) / 0.1 - 0.505).abs() < 1e-9);
+        assert!((stick_curve(0.5, 0.5) / 0.5 - 0.625).abs() < 1e-9);
+        assert_eq!(stick_curve(0.3, 0.), 0.3);
+        assert_eq!(stick_curve(2., 0.5), 1.);
+        assert_eq!(stick_curve(f64::NAN, 0.5), 0.);
     }
 
     #[test]

@@ -74,9 +74,9 @@ jobs:
           Copy-Item target/x86_64-pc-windows-gnu/release/fbw_a380_systems.dll out/win.xpl
           $hash = (Get-FileHash out/win.xpl -Algorithm SHA256).Hash
           "SHA256: $hash" | Set-Content out/SHA256.txt
-          "Experimental v1.4 XP11 autopilot pitch candidate: the autopilot asks at most 0.2 g per degree of pitch error (FlyByWire asks up to 0.5 g above 300 kt true airspeed), which damps the up-and-down motion v1.3 still had in the climb and cruise; slower than 200 kt nothing changes. Keeps v1.3 (flight computers see this frame's attitude, autopilot elevator 0.45), v1.2/v1.1/v1.0. Tuning file Output/preferences/fbw_a380x_xp11_tuning.ini: no need to edit it (autopilot_pitch_gain_max 0.2 is the default even if the line is missing). Replace plugins/fbw_a380_systems/64/win.xpl (keep a backup). Log.txt should show: XP11 compatibility candidate v1.4-ap-gain-20261206. Source commit: $env:GITHUB_SHA. Checked in an offline closed-loop simulation; not yet flown." | Set-Content out/README.txt
+          "Experimental v1.5 XP11 pitch feel candidate: hand flying, the sidestick pitch axis is softened around the centre (pitch_stick_curve 0.5: small inputs half as strong, full deflection unchanged). Keeps v1.4 (autopilot asks at most 0.2 g per degree of pitch error), v1.3 (flight computers see this frame's attitude, autopilot elevator 0.45), v1.2/v1.1/v1.0. Tuning file Output/preferences/fbw_a380x_xp11_tuning.ini: no need to edit it; pitch_stick_curve can be set from 0 (linear) to 0.9. Replace plugins/fbw_a380_systems/64/win.xpl (keep a backup). Log.txt should show: XP11 compatibility candidate v1.5-pitch-feel-20261206. Source commit: $env:GITHUB_SHA. Not yet flown." | Set-Content out/README.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: xp11-v14-ap-gain-win
+          name: xp11-v15-pitch-feel-win
           path: a380/out/*
           if-no-files-found: error

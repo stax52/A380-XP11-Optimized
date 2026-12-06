@@ -2946,6 +2946,8 @@ pub(crate) mod tests {
         /// g per degree (`fbw_computers::set_ap_pitch_gain`).
         ap_gain: f64,
         ap_gain_max: f64,
+        /// `xp11_tuning::stick_curve` strength on the pitch axis (0 = linear).
+        stick_curve: f64,
         dt: f64,
         /// Multiplies `PLANT_MD`: 1/0.7 is the X-Plane 11 elevator unscaled.
         elevator_power: f64,
@@ -3164,6 +3166,7 @@ pub(crate) mod tests {
             if c.mode == PitchMode::StickStep {
                 let pull = if ((k + 1) as f64 * c.dt) < 3. { 0.2 } else { 0. };
                 rig.readings.inputs = SimReadings::from_xplane_axes(pull, 0., 0.);
+                rig.readings.inputs[0] = crate::xp11_tuning::stick_curve(rig.readings.inputs[0], c.stick_curve);
             }
             let mut events = engage.next().unwrap_or_default();
             if c.mode == PitchMode::VsThenDisconnect && k + 1 == frames(40.) {
@@ -3265,6 +3268,7 @@ pub(crate) mod tests {
             speed: Speed::LAB,
             ap_gain: 1.0,
             ap_gain_max: f64::INFINITY,
+            stick_curve: 0.,
             dt: 1. / 30.,
             elevator_power: 1.0,
             actuator_tau_s: 0.04,
@@ -3367,6 +3371,18 @@ pub(crate) mod tests {
         for c in [
             PitchCase { name: "v1.4: manual stick step", mode: PitchMode::StickStep, ..v14 },
             PitchCase { name: "v1.4: FL230 manual stick step", mode: PitchMode::StickStep, ..fl230 },
+            PitchCase {
+                name: "v1.5: stick step, curve 0.5",
+                mode: PitchMode::StickStep,
+                stick_curve: crate::xp11_tuning::PITCH_STICK_CURVE,
+                ..v14
+            },
+            PitchCase {
+                name: "v1.5: FL230 stick step, curve 0.5",
+                mode: PitchMode::StickStep,
+                stick_curve: crate::xp11_tuning::PITCH_STICK_CURVE,
+                ..fl230
+            },
             PitchCase { name: "v1.4: V/S push at 40 s", mode: PitchMode::VsThenPush, ..v14 },
         ] {
             println!("{}", fly_pitch_case(&c).3);

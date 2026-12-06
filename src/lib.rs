@@ -1749,8 +1749,11 @@ impl PrimRefs {
             _ => 0.,
         };
         let (spoilers_armed, spoilers_handle_position) = prim::SimReadings::spoilers_from_xplane(get(self.speedbrake));
+        let mut inputs = prim::SimReadings::from_xplane_axes(get(self.yoke_pitch), get(self.yoke_roll), rudder_axis);
+        // X-Plane 11: the pitch axis through `pitch_stick_curve` (xp11_tuning).
+        inputs[0] = xp11_tuning::stick_curve(inputs[0], xp11_tuning::pitch_stick_curve());
         prim::SimReadings {
-            inputs: prim::SimReadings::from_xplane_axes(get(self.yoke_pitch), get(self.yoke_roll), rudder_axis),
+            inputs,
             psi_magnetic_deg: get(self.mag_psi),
             h_ind_ft: get(self.altitude_ind),
             h_radio_ft: get(self.radio_height),
@@ -4001,7 +4004,7 @@ pub unsafe extern "C" fn XPluginStart(
     let xplm_ref = &raw mut XPLM;
     *xplm_ref = Some(xplm);
     diag::start();
-    log("XP11 compatibility candidate v1.4-ap-gain-20261206 (autopilot pitch gain held to autopilot_pitch_gain_max 0.2 g/deg; v1.3 fresh IR attitude and autopilot elevator 0.45; v1.2 elevator_scale, v1.1 engine idle and autopilot recorder kept)");
+    log("XP11 compatibility candidate v1.5-pitch-feel-20261206 (pitch_stick_curve 0.5 for hand flying; v1.4 autopilot pitch gain held to 0.2 g/deg; v1.3 fresh IR attitude and autopilot elevator 0.45; v1.2 elevator_scale, v1.1 engine idle and autopilot recorder kept)");
     log(&format!("starting on {} {}, X-Plane at {:?}", std::env::consts::OS, std::env::consts::ARCH, xp::system_path()));
     #[cfg(feature = "js")]
     browser_screens::prepare_chromium();
