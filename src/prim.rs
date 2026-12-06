@@ -2953,6 +2953,14 @@ pub(crate) mod tests {
         elevator_power: f64,
         /// First-order elevator actuator lag, s (rate limited to 40 deg/s).
         actuator_tau_s: f64,
+        /// When above 0, the elevator actuator is FlyByWire's square-law one
+        /// instead (`LinearActuator::open_loop_flow`): it moves at
+        /// `k * e * |e|` deg/s for an error of `e` degrees, at most 40 deg/s.
+        /// The 6 December v1.5 flight fits k = 20.
+        actuator_square_k: f64,
+        /// `xp11_tuning::ElevatorFollower`'s band, deg; 0 hands the plant the
+        /// actuator's own position.
+        follow_band_deg: f64,
         /// FlyByWire's ADR barometric vertical speed lag, s (1.0 in
         /// navigation/adirs.rs, VERTICAL_SPEED_TIME_CONSTANT).
         baro_vs_tau_s: f64,
@@ -2995,7 +3003,11 @@ pub(crate) mod tests {
         q: f64,
         theta: f64,
         h_ft: f64,
+        /// The elevator the flight model gets, rad.
         delta: f64,
+        /// FlyByWire's actuator, rad.
+        actuator: f64,
+        follower: crate::xp11_tuning::ElevatorFollower,
         vs_baro_fpm: f64,
     }
 
@@ -3003,9 +3015,19 @@ pub(crate) mod tests {
         fn step(&mut self, order_te_down_deg: f64, c: &PitchCase, elevator_power: f64) -> PitchSensors {
             let dt = c.dt;
             let target = order_te_down_deg.to_radians();
-            let k = if c.actuator_tau_s > 0. { dt / (dt + c.actuator_tau_s) } else { 1. };
             let max_step = 40f64.to_radians() * dt;
-            self.delta += ((target - self.delta) * k).clamp(-max_step, max_step);
+            if c.actuator_square_k > 0. {
+                let e = order_te_down_deg - self.actuator.to_degrees();
+                let step = (c.actuator_square_k * e * e.abs()).clamp(-40., 40.) * dt;
+                self.actuator += (if step.abs() >= e.abs() { e } else { step }).to_radians();
+            } else {
+                let k = if c.actuator_tau_s > 0. { dt / (dt + c.actuator_tau_s) } else { 1. };
+                self.actuator += ((target - self.actuator) * k).clamp(-max_step, max_step);
+            }
+            self.delta = self
+                .follower
+                .update(dt, order_te_down_deg, self.actuator.to_degrees(), c.follow_band_deg)
+                .to_radians();
             // Derivatives identified at 247 kt EAS / 148 m/s TAS, carried to
             // the case's airspeed: M_alpha and M_delta with dynamic pressure,
             // Z_alpha, Z_delta and M_q with dynamic pressure over speed.
@@ -3160,6 +3182,7 @@ pub(crate) mod tests {
         let mut engage = engage.into_iter();
         step(&mut rig, &mut plant, &mut order, &engage.next().unwrap_or_default());
         let mut nz = Vec::new();
+        let mut vs_reached_s: Option<f64> = None;
         let mut max_order: f64 = 0.;
         let mut last_flags = (f64::NAN, 0u8, 0u8, 0u8, 0u8);
         for k in 0..frames(70.) {
@@ -3177,6 +3200,9 @@ pub(crate) mod tests {
             }
             let s = step(&mut rig, &mut plant, &mut order, &events);
             nz.push(s.nz_g);
+            if vs_reached_s.is_none() && s.vs_fpm >= 1_400. {
+                vs_reached_s = Some((k + 1) as f64 * c.dt);
+            }
             max_order = max_order.max(order.abs());
             assert!(s.nz_g.is_finite() && order.is_finite());
             if c.trace {
@@ -3236,6 +3262,8 @@ pub(crate) mod tests {
             let dip = after.iter().cloned().fold(f64::MAX, f64::min) - 1.;
             let t_peak = w.iter().position(|v| *v - 1. >= peak).unwrap_or(0) as f64 * c.dt;
             format!(" | step: peak +{peak:.3} g at {t_peak:.2} s, +{held:.3} g at 3 s, after release {dip:+.3} g")
+        } else if c.mode == PitchMode::VsUp {
+            vs_reached_s.map_or(" | 1400 fpm never".to_string(), |t| format!(" | 1400 fpm at {t:.1} s"))
         } else {
             String::new()
         };
@@ -3272,6 +3300,8 @@ pub(crate) mod tests {
             dt: 1. / 30.,
             elevator_power: 1.0,
             actuator_tau_s: 0.04,
+            actuator_square_k: 0.,
+            follow_band_deg: 0.,
             baro_vs_tau_s: 1.0,
             sensor_delay_frames: 1,
             sensed: true,
@@ -3367,7 +3397,76 @@ pub(crate) mod tests {
             PitchCase { name: "v1.4: FL350, 108/27 Hz", dt: 1. / 108., prim_every: 4, ..fl350 },
             PitchCase { name: "v1.4: FL350, manual hands-off", mode: PitchMode::Off, ..fl350 },
             PitchCase { name: "v1.4: trace FL230", trace: true, ..fl230 },
+            v17,
+            PitchCase { name: "v1.7: altitude hold", mode: PitchMode::AltHold, ..v17 },
+            PitchCase { name: "v1.7: disconnect at 40 s", mode: PitchMode::VsThenDisconnect, ..v17 },
+            PitchCase { name: "v1.7: manual hands-off", mode: PitchMode::Off, ..v17 },
+            v17_climb,
+            PitchCase { name: "v1.7: climb 280, 23 Hz", dt: 1. / 23., ..v17_climb },
+            PitchCase { name: "v1.7: climb 280, 92/23 Hz", dt: 1. / 92., prim_every: 4, ..v17_climb },
+            v17_fl230,
+            PitchCase { name: "v1.7: FL230 altitude hold", mode: PitchMode::AltHold, ..v17_fl230 },
+            PitchCase { name: "v1.7: FL230, 27 Hz", dt: 1. / 27., ..v17_fl230 },
+            PitchCase { name: "v1.7: FL230, 45 Hz", dt: 1. / 45., ..v17_fl230 },
+            PitchCase { name: "v1.7: FL230, 108/27 Hz", dt: 1. / 108., prim_every: 4, ..v17_fl230 },
+            PitchCase { name: "v1.7: FL230, manual hands-off", mode: PitchMode::Off, ..v17_fl230 },
+            v17_fl350,
+            PitchCase { name: "v1.7: FL350 altitude hold", mode: PitchMode::AltHold, ..v17_fl350 },
+            PitchCase { name: "v1.7: FL350, manual hands-off", mode: PitchMode::Off, ..v17_fl350 },
         ];
+        // The 6 December v1.5 flight: still a constant 0.1 g, 3.3-3.6 s
+        // oscillation in the climb and the whole FL230 cruise. Its elevators
+        // followed orders of +/-0.13 deg at half their size and 0.34 s late:
+        // FlyByWire's actuator moves at 20 * e * |e| deg/s there.
+        let sq = PitchCase {
+            name: "v1.5 flown: climb 280 sq act",
+            speed: Speed::CLIMB_280,
+            dt: 1. / 30.,
+            stick_curve: crate::xp11_tuning::PITCH_STICK_CURVE,
+            actuator_square_k: 20.,
+            ..v14
+        };
+        let sq_fl230 = PitchCase { name: "v1.5 flown: FL230 sq act", speed: Speed::CRUISE_FL230, ..sq };
+        for c in [
+            sq,
+            sq_fl230,
+            PitchCase { name: "v1.5 flown: FL230 sq alt hold", mode: PitchMode::AltHold, ..sq_fl230 },
+            PitchCase { name: "v1.5 flown: FL350 sq act", speed: Speed::CRUISE, ..sq },
+            PitchCase { name: "v1.5 flown: lab speed sq act", speed: Speed::LAB, ..sq },
+            PitchCase { name: "v1.5 flown: FL230 sq k 40", actuator_square_k: 40., ..sq_fl230 },
+        ] {
+            println!("{}", fly_pitch_case(&c).3);
+        }
+        // v1.7: the same, with the order handed to X-Plane through
+        // xp11_tuning::ElevatorFollower.
+        let v17 = PitchCase {
+            name: "v1.7",
+            stick_curve: crate::xp11_tuning::PITCH_STICK_CURVE,
+            actuator_square_k: 20.,
+            follow_band_deg: crate::xp11_tuning::ELEVATOR_FOLLOW_BAND_DEG,
+            ..v14
+        };
+        let v17_climb = PitchCase { name: "v1.7: climb 280, 30 Hz", speed: Speed::CLIMB_280, dt: 1. / 30., ..v17 };
+        let v17_fl230 = PitchCase { name: "v1.7: FL230, 30 Hz", speed: Speed::CRUISE_FL230, dt: 1. / 30., ..v17 };
+        let v17_fl350 = PitchCase { name: "v1.7: FL350, 30 Hz", speed: Speed::CRUISE, dt: 1. / 30., ..v17 };
+        for c in [
+            PitchCase { name: "v1.7: FL230 band 0.2", follow_band_deg: 0.2, ..v17_fl230 },
+            PitchCase { name: "v1.7: FL230 band 1.0", follow_band_deg: 1.0, ..v17_fl230 },
+            PitchCase { name: "v1.7: FL230 ap scale 0.6", ap_scale: Some(0.6), ..v17_fl230 },
+            PitchCase { name: "v1.7: FL230 ap scale 0.7", ap_scale: Some(0.7), ..v17_fl230 },
+            PitchCase { name: "v1.7: FL230 gain max 0.3", ap_gain_max: 0.3, ..v17_fl230 },
+            PitchCase { name: "v1.7: FL230 0.6 + 0.3", ap_scale: Some(0.6), ap_gain_max: 0.3, ..v17_fl230 },
+            PitchCase { name: "v1.7: climb 0.6 + 0.3", ap_scale: Some(0.6), ap_gain_max: 0.3, ..v17_climb },
+            PitchCase { name: "v1.7: FL350 0.6 + 0.3", ap_scale: Some(0.6), ap_gain_max: 0.3, ..v17_fl350 },
+            PitchCase { name: "v1.7: lab 0.6 + 0.3", ap_scale: Some(0.6), ap_gain_max: 0.3, ..v17 },
+            PitchCase { name: "v1.7: climb 0.7 + 0.3", ap_scale: Some(0.7), ap_gain_max: 0.3, ..v17_climb },
+            PitchCase { name: "v1.7: FL350 0.7 + 0.3", ap_scale: Some(0.7), ap_gain_max: 0.3, ..v17_fl350 },
+            PitchCase { name: "v1.7: stick step", mode: PitchMode::StickStep, ..v17 },
+            PitchCase { name: "v1.7: FL230 stick step", mode: PitchMode::StickStep, ..v17_fl230 },
+            PitchCase { name: "v1.7: trace FL230", trace: true, ..v17_fl230 },
+        ] {
+            println!("{}", fly_pitch_case(&c).3);
+        }
         for c in [
             PitchCase { name: "v1.4: manual stick step", mode: PitchMode::StickStep, ..v14 },
             PitchCase { name: "v1.4: FL230 manual stick step", mode: PitchMode::StickStep, ..fl230 },
@@ -3409,6 +3508,9 @@ pub(crate) mod tests {
             PitchCase { name: "v1.4: stress, FL230 act 0.15", actuator_tau_s: 0.15, ..fl230 },
             PitchCase { name: "v1.4: stress, FL230 act 0.20", actuator_tau_s: 0.20, ..fl230 },
             PitchCase { name: "v1.4: stress, FL350 act 0.15", actuator_tau_s: 0.15, ..fl350 },
+            PitchCase { name: "v1.7: stress, FL230 sq k 10", actuator_square_k: 10., ..v17_fl230 },
+            PitchCase { name: "v1.7: stress, FL230 20 Hz", dt: 0.05, ..v17_fl230 },
+            PitchCase { name: "v1.7: stress, climb sq k 10", actuator_square_k: 10., ..v17_climb },
         ] {
             let (early, late, engaged, line) = fly_pitch_case(&c);
             println!("{line}");
@@ -3416,7 +3518,7 @@ pub(crate) mod tests {
                 failures.push(line);
             }
         }
-        assert!(failures.is_empty(), "v1.4 autopilot pitch loop not calm:\n{}", failures.join("\n"));
+        assert!(failures.is_empty(), "autopilot pitch loop not calm:\n{}", failures.join("\n"));
     }
 
     /// onward -- this is the regression `b()` (a plain `!= 0` boolean cast)

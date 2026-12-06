@@ -74,9 +74,9 @@ jobs:
           Copy-Item target/x86_64-pc-windows-gnu/release/fbw_a380_systems.dll out/win.xpl
           $hash = (Get-FileHash out/win.xpl -Algorithm SHA256).Hash
           "SHA256: $hash" | Set-Content out/SHA256.txt
-          "Experimental v1.6 XP11 screens candidate: when a cockpit screen cannot be shared on the GPU (on 6 December every screen failed at startup with GL_OUT_OF_MEMORY while X-Plane was loading scenery), the plugin now tries again after 10 s, 20 s, 40 s and then every 80 s instead of copying 13-18 MB of pixels every frame for the rest of the flight. Log.txt shows 'trying GPU sharing again' and 'GPU sharing on again'. Keeps v1.5 (softer hand-flying pitch, pitch_stick_curve 0.5), v1.4 (autopilot pitch gain at most 0.2 g/deg), v1.3, v1.2, v1.1, v1.0. Replace plugins/fbw_a380_systems/64/win.xpl (keep a backup). Log.txt should show: XP11 compatibility candidate v1.6-screens-gpu-retry-20261206. Source commit: $env:GITHUB_SHA. Not yet flown." | Set-Content out/README.txt
+          "Experimental v1.7 XP11 candidate. (1) Autopilot up-and-down motion: on the 6 December v1.5 flight the elevators followed the autopilot's small orders (+/-0.13 deg) at half their size and a third of a second late, because FlyByWire's hydraulic actuator moves at a rate that grows with the square of its error; that kept a 0.1 g, 3.5 s bobbing going. Small elevator corrections now reach X-Plane through a 0.06 s lag, held within 0.5 deg of the actuator (elevator_follow_band_deg in fbw_a380x_xp11_tuning.ini, 0 = off). (2) FLEX take-off: on a plain throttle the detents are now wide: CLB 55-70 % of lever travel, FLX/MCT 78-92 %, TOGA 97-100 % (FLX was 83.5-86.5 %). Keeps v1.6 (screens retry GPU sharing), v1.5 (softer hand-flying pitch), v1.4, v1.3, v1.2, v1.1, v1.0. Replace plugins/fbw_a380_systems/64/win.xpl (keep a backup). Log.txt should show: XP11 compatibility candidate v1.7-elevator-follow-20261206. Source commit: $env:GITHUB_SHA. Not yet flown." | Set-Content out/README.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: xp11-v16-screens-win
+          name: xp11-v17-elevator-win
           path: a380/out/*
           if-no-files-found: error

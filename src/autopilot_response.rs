@@ -36,9 +36,12 @@ pub struct ApFrame {
     /// The PRIM's elevator position orders, left and right inboard, degrees
     /// (FlyByWire's sign).
     pub elevator_order_deg: [f64; 2],
-    /// The elevators as reached and handed to X-Plane, degrees, trailing
-    /// edge down positive.
+    /// The elevators as handed to X-Plane, degrees, trailing edge down
+    /// positive.
     pub elevator_deg: [f64; 2],
+    /// Where FlyByWire's actuators have the elevators (the same unless
+    /// `xp11_tuning::ElevatorFollower` is on).
+    pub actuator_elevator_deg: [f64; 2],
     pub ths_deg: f64,
     pub stick_pitch: f64,
     /// `xp11_tuning::elevator_scale` this frame (1.0 on X-Plane 12).
@@ -150,13 +153,13 @@ impl AutopilotResponse {
         let Ok(mut f) = std::fs::File::create(&path) else { return };
         let _ = writeln!(
             f,
-            "t_rel_s,frame_s,ap,vertical_mode,elevator_scale,stick_pitch,elev_order_l_deg,elev_order_r_deg,elev_l_deg,elev_r_deg,ths_deg,q_deg_s,theta_deg,nz_g,alpha_deg,ias_kt,vs_true_fpm,vs_xp_ind_fpm,alt_ft"
+            "t_rel_s,frame_s,ap,vertical_mode,elevator_scale,stick_pitch,elev_order_l_deg,elev_order_r_deg,elev_l_deg,elev_r_deg,ths_deg,q_deg_s,theta_deg,nz_g,alpha_deg,ias_kt,vs_true_fpm,vs_xp_ind_fpm,alt_ft,act_l_deg,act_r_deg"
         );
         for r in rows {
             let a = &r.ap;
             let _ = writeln!(
                 f,
-                "{:.4},{:.4},{},{:.0},{:.2},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.4},{:.3},{:.2},{:.1},{:.1},{:.1}",
+                "{:.4},{:.4},{},{:.0},{:.2},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.4},{:.3},{:.2},{:.1},{:.1},{:.1},{:.3},{:.3}",
                 r.time - start,
                 r.delta,
                 a.engaged as u8,
@@ -176,6 +179,8 @@ impl AutopilotResponse {
                 r.x[5] as f64 * 196.850_4,
                 r.x[6],
                 r.x[7] as f64 * 3.280_84,
+                a.actuator_elevator_deg[0],
+                a.actuator_elevator_deg[1],
             );
         }
         self.written += 1;

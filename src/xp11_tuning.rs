@@ -41,6 +41,21 @@
 //! nearly every correction flown -- pitched the aircraft at 0.4-1 deg/s. The
 //! curve is [`stick_curve`]: small inputs get half the effect, full deflection
 //! is unchanged (rotation, flare, protections).
+//!
+//! `elevator_follow_band_deg` (default 0.5) is for the small, steady up and
+//! down motion left on the autopilot (6 December v1.5 flight: about 0.1 g
+//! peak to peak, every 3.3-3.6 s, in the climb and the whole cruise). The
+//! elevator orders were swinging only +/-0.13 deg, and the elevators followed
+//! at half that and a third of a second late: FlyByWire's hydraulic actuator
+//! moves at a rate that grows with the *square* of its position error
+//! (`LinearActuator::open_loop_flow`; the flight fits 20 deg/s per deg^2), so
+//! a 0.05 deg correction takes about a second where a 1 deg one takes a
+//! twentieth. That amplitude-dependent lag is what keeps a small oscillation
+//! going at constant size whatever the gain. [`ElevatorFollower`] hands
+//! X-Plane the order through a 0.06 s lag instead, held within this many
+//! degrees of the actuator's own position, so small corrections reach the
+//! flight model at once while large movements, rate limits and failures stay
+//! FlyByWire's. 0 hands X-Plane the actuator's position as before.
 
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -56,7 +71,9 @@ autopilot_elevator_scale=0.45\n\
 ; autopilot_pitch_gain_max: the most load factor (g) the autopilot asks per degree of pitch error.\n\
 autopilot_pitch_gain_max=0.2\n\
 ; pitch_stick_curve: 0 = linear stick; 0.5 = small pitch inputs half as strong, full deflection unchanged.\n\
-pitch_stick_curve=0.5\n";
+pitch_stick_curve=0.5\n\
+; elevator_follow_band_deg: small elevator corrections reach X-Plane without the hydraulic lag (0 = off).\n\
+elevator_follow_band_deg=0.5\n";
 
 /// `pitch_stick_curve` when the file does not set it.
 pub const PITCH_STICK_CURVE: f64 = 0.5;
@@ -68,6 +85,11 @@ pub const AUTOPILOT_PITCH_GAIN_MAX: f64 = 0.2;
 
 /// `autopilot_elevator_scale` when the file does not set it.
 pub const AUTOPILOT_ELEVATOR_SCALE: f64 = 0.45;
+/// `elevator_follow_band_deg` when the file does not set it.
+pub const ELEVATOR_FOLLOW_BAND_DEG: f64 = 0.5;
+/// [`ElevatorFollower`]'s lag behind the order, s: a well-damped elevator
+/// servo's small-signal response.
+pub const ELEVATOR_FOLLOW_TAU_S: f64 = 0.06;
 /// How fast [`ElevatorBlend`] moves the elevator strength, per second.
 const BLEND_PER_S: f64 = 0.25;
 
@@ -77,6 +99,7 @@ struct State {
     autopilot_elevator_scale: f64,
     autopilot_pitch_gain_max: f64,
     pitch_stick_curve: f64,
+    elevator_follow_band_deg: f64,
     template_written: bool,
 }
 
@@ -86,6 +109,7 @@ static STATE: Mutex<State> = Mutex::new(State {
     autopilot_elevator_scale: AUTOPILOT_ELEVATOR_SCALE,
     autopilot_pitch_gain_max: AUTOPILOT_PITCH_GAIN_MAX,
     pitch_stick_curve: PITCH_STICK_CURVE,
+    elevator_follow_band_deg: ELEVATOR_FOLLOW_BAND_DEG,
     template_written: false,
 });
 
@@ -128,6 +152,16 @@ pub fn parse_pitch_stick_curve(text: &str) -> f64 {
         .map_or(PITCH_STICK_CURVE, |v| v.clamp(0., 0.9))
 }
 
+/// The `elevator_follow_band_deg` in `text`, clamped to 0..2, or
+/// [`ELEVATOR_FOLLOW_BAND_DEG`] when absent or unreadable.
+pub fn parse_elevator_follow_band_deg(text: &str) -> f64 {
+    crate::efb::parse_ini(text)
+        .get("elevator_follow_band_deg")
+        .and_then(|v| v.trim().replace(',', ".").parse::<f64>().ok())
+        .filter(|v| v.is_finite())
+        .map_or(ELEVATOR_FOLLOW_BAND_DEG, |v| v.clamp(0., 2.))
+}
+
 /// A stick axis (-1..1, after the dead band) through a curve of strength
 /// `k`: `x * ((1 - k) + k * x^2)`. Odd, rising, -1/0/1 kept; around the
 /// centre it has `1 - k` of the linear stick's effect, at half travel
@@ -152,6 +186,12 @@ pub fn elevator_scale() -> f64 {
     scales().0
 }
 
+/// [`ElevatorFollower`]'s band: 0 (off) on X-Plane 12, else the file's
+/// value or [`ELEVATOR_FOLLOW_BAND_DEG`].
+pub fn elevator_follow_band_deg() -> f64 {
+    scales().4
+}
+
 /// The ceiling on FlyByWire's autopilot pitch gain, g per degree:
 /// unlimited on X-Plane 12, else the file's value or
 /// [`AUTOPILOT_PITCH_GAIN_MAX`].
@@ -165,11 +205,11 @@ pub fn autopilot_elevator_scale() -> f64 {
     scales().1
 }
 
-fn scales() -> (f64, f64, f64, f64) {
+fn scales() -> (f64, f64, f64, f64, f64) {
     if !crate::xp11_shim::is_xp11() {
-        return (1.0, 1.0, f64::INFINITY, 0.);
+        return (1.0, 1.0, f64::INFINITY, 0., 0.);
     }
-    let Ok(mut s) = STATE.lock() else { return (1.0, 1.0, f64::INFINITY, 0.) };
+    let Ok(mut s) = STATE.lock() else { return (1.0, 1.0, f64::INFINITY, 0., 0.) };
     if s.checked_at.is_none_or(|t| t.elapsed() >= RELOAD) {
         s.checked_at = Some(Instant::now());
         let text = match std::fs::read_to_string(FILE) {
@@ -202,8 +242,13 @@ fn scales() -> (f64, f64, f64, f64) {
             crate::log(&format!("xp11 tuning: pitch_stick_curve {:.2} (was {:.2})", v, s.pitch_stick_curve));
             s.pitch_stick_curve = v;
         }
+        let v = parse_elevator_follow_band_deg(&text);
+        if (v - s.elevator_follow_band_deg).abs() > 1e-9 {
+            crate::log(&format!("xp11 tuning: elevator_follow_band_deg {:.2} (was {:.2})", v, s.elevator_follow_band_deg));
+            s.elevator_follow_band_deg = v;
+        }
     }
-    (s.elevator_scale, s.autopilot_elevator_scale, s.autopilot_pitch_gain_max, s.pitch_stick_curve)
+    (s.elevator_scale, s.autopilot_elevator_scale, s.autopilot_pitch_gain_max, s.pitch_stick_curve, s.elevator_follow_band_deg)
 }
 
 /// Hands [`autopilot_pitch_gain_max`] to the PRIMs when it changes (and once
@@ -241,6 +286,34 @@ impl ElevatorBlend {
         };
         self.scale = Some(scale);
         scale
+    }
+}
+
+/// One elevator as X-Plane gets it, degrees (FlyByWire's sign): the order
+/// through a [`ELEVATOR_FOLLOW_TAU_S`] lag, held within `band_deg` of where
+/// FlyByWire's actuator is. Small corrections then reach the flight model
+/// without the actuator's square-law lag (see the module's documentation);
+/// anything the actuator cannot or does not follow -- its rate limit, a
+/// hydraulic failure, damping mode -- still drags the result along with it.
+/// A band of 0, or an order or position that is not a number, hands back the
+/// actuator's position and starts again from it.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ElevatorFollower {
+    pos: Option<f64>,
+}
+
+impl ElevatorFollower {
+    pub fn update(&mut self, dt: f64, order_deg: f64, actuator_deg: f64, band_deg: f64) -> f64 {
+        if !(band_deg > 0.) || !order_deg.is_finite() || !actuator_deg.is_finite() {
+            self.pos = None;
+            return actuator_deg;
+        }
+        let dt = if dt.is_finite() { dt.clamp(0., 0.25) } else { 0. };
+        let k = dt / (dt + ELEVATOR_FOLLOW_TAU_S);
+        let p = self.pos.unwrap_or(actuator_deg);
+        let p = (p + (order_deg - p) * k).clamp(actuator_deg - band_deg, actuator_deg + band_deg);
+        self.pos = Some(p);
+        p
     }
 }
 
@@ -289,6 +362,47 @@ mod tests {
         assert_eq!(parse_pitch_stick_curve("pitch_stick_curve=0"), 0.);
         assert_eq!(parse_pitch_stick_curve("pitch_stick_curve=-1"), 0.);
         assert_eq!(parse_pitch_stick_curve("pitch_stick_curve=5"), 0.9);
+    }
+
+    #[test]
+    fn the_elevator_follow_band_is_read_clamped_and_defaults_to_one_half() {
+        assert_eq!(parse_elevator_follow_band_deg(""), ELEVATOR_FOLLOW_BAND_DEG);
+        assert_eq!(parse_elevator_follow_band_deg(TEMPLATE), ELEVATOR_FOLLOW_BAND_DEG);
+        assert_eq!(parse_elevator_follow_band_deg("elevator_follow_band_deg = 0,3"), 0.3);
+        assert_eq!(parse_elevator_follow_band_deg("elevator_follow_band_deg=0"), 0.);
+        assert_eq!(parse_elevator_follow_band_deg("elevator_follow_band_deg=-1"), 0.);
+        assert_eq!(parse_elevator_follow_band_deg("elevator_follow_band_deg=9"), 2.);
+    }
+
+    #[test]
+    fn the_follower_passes_small_corrections_and_stays_with_the_actuator() {
+        let dt = 1. / 30.;
+        // Off: the actuator's position, whatever the order.
+        let mut f = ElevatorFollower::default();
+        assert_eq!(f.update(dt, 1.0, 0.2, 0.), 0.2);
+        // Starts at the actuator, then closes on a small order within a few
+        // tenths of a second although the actuator has not moved.
+        let mut f = ElevatorFollower::default();
+        let first = f.update(dt, 0.1, 0.0, 0.5);
+        assert!((first - 0.1 * (dt / (dt + ELEVATOR_FOLLOW_TAU_S))).abs() < 1e-12, "{first}");
+        let mut p = 0.;
+        for _ in 0..9 {
+            p = f.update(dt, 0.1, 0.0, 0.5);
+        }
+        assert!((p - 0.1).abs() < 0.002, "{p}");
+        // A large order: no further than the band ahead of the actuator.
+        for _ in 0..30 {
+            p = f.update(dt, 5.0, 1.0, 0.5);
+        }
+        assert!((p - 1.5).abs() < 1e-12, "{p}");
+        // The actuator goes elsewhere (failure, damping): dragged along.
+        p = f.update(dt, 5.0, -3.0, 0.5);
+        assert!((p + 2.5).abs() < 1e-12, "{p}");
+        // Not a number: the actuator, and a fresh start.
+        assert_eq!(f.update(dt, f64::NAN, -3.0, 0.5), -3.0);
+        assert_eq!(f.update(dt, -3.0, -3.0, 0.5), -3.0);
+        let mut f = ElevatorFollower::default();
+        assert!(f.update(f64::NAN, 1.0, 0.0, 0.5).abs() < 1e-12, "no time, no move");
     }
 
     #[test]

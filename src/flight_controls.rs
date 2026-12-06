@@ -588,6 +588,10 @@ struct Ids {
     ap_engaged: [VariableIdentifier; 2],
     vertical_mode: VariableIdentifier,
     elevator_orders: [VariableIdentifier; 2],
+    /// Each side's four elevator servos (inboard and outboard, hydraulic and
+    /// EHA): commanded position and whether it is the one in control, for
+    /// `xp11_tuning::ElevatorFollower`.
+    elevator_servos: [[(VariableIdentifier, VariableIdentifier); 4]; 2],
 }
 
 struct Refs {
@@ -663,6 +667,9 @@ pub struct FlightControls {
     /// X-Plane 11's elevator strength, eased towards the autopilot's while one
     /// is engaged (`xp11_tuning`).
     elevator_blend: crate::xp11_tuning::ElevatorBlend,
+    /// X-Plane 11's left and right elevators, following the orders closely
+    /// for small corrections (`xp11_tuning::ElevatorFollower`).
+    elevator_followers: [crate::xp11_tuning::ElevatorFollower; 2],
     /// Yoke pitch, roll, heading ratios, running time and frame period for the response recorder.
     response_refs: [Option<DataRef>; 5],
 }
@@ -693,6 +700,12 @@ impl FlightControls {
             get("LEFT_INBOARD_ELEV_GREEN_COMMANDED_POSITION".to_owned()),
             get("RIGHT_INBOARD_ELEV_YELLOW_COMMANDED_POSITION".to_owned()),
         ];
+        // prim.rs (cpp:2794-2826) writes these for each servo.
+        let elevator_servos = [
+            ["LEFT_INBOARD_ELEV_GREEN", "LEFT_INBOARD_ELEV_EHA", "LEFT_OUTBOARD_ELEV_GREEN", "LEFT_OUTBOARD_ELEV_EHA"],
+            ["RIGHT_INBOARD_ELEV_YELLOW", "RIGHT_INBOARD_ELEV_EHA", "RIGHT_OUTBOARD_ELEV_YELLOW", "RIGHT_OUTBOARD_ELEV_EHA"],
+        ]
+        .map(|side| side.map(|servo| (get(format!("{servo}_COMMANDED_POSITION")), get(format!("{servo}_SERVO_SOLENOID_ENERGIZED")))));
         // `deep::integration::flight_control_surfaces`'s override namespace
         // (`DeepOverrideIds`'s own doc; `deep/integration/
         // flight_control_surfaces.rs`'s module doc, "A distinct override
@@ -761,7 +774,7 @@ impl FlightControls {
             xplm.set_i(d, 1);
         }
         Self {
-            ids: Ids { ailerons, elevators, rudders, spoilers, ths, trim_position, tracking_mode, deep_override, ap_engaged, vertical_mode, elevator_orders },
+            ids: Ids { ailerons, elevators, rudders, spoilers, ths, trim_position, tracking_mode, deep_override, ap_engaged, vertical_mode, elevator_orders, elevator_servos },
             refs,
             stats_at: None,
             hyd_green: get("HYD_GREEN_SYSTEM_1_SECTION_PRESSURE".to_owned()),
@@ -770,6 +783,7 @@ impl FlightControls {
             response: Default::default(),
             ap_response: Default::default(),
             elevator_blend: Default::default(),
+            elevator_followers: Default::default(),
             response_refs: [
                 "sim/joystick/yoke_pitch_ratio",
                 "sim/joystick/yoke_roll_ratio",
@@ -884,8 +898,27 @@ impl FlightControls {
                 xplm.set_i(d, 1);
             }
         }
-        let s = Surfaces::from_fbw_missing(&self.read(vars), &missing);
+        let mut s = Surfaces::from_fbw_missing(&self.read(vars), &missing);
         let v = self.response_refs.map(|d| d.map_or(0., |d| xplm.get_f(d) as f64));
+        // X-Plane 11 only (off on X-Plane 12): small elevator corrections
+        // reach the flight model without FlyByWire's actuator's square-law
+        // lag, held within the band of where the actuators are; see
+        // `xp11_tuning`. The order is the mean of the servos in control
+        // (none: damping mode, the actuators' own position).
+        let band = crate::xp11_tuning::elevator_follow_band_deg();
+        let actuator_elevators_deg = s.elevators_deg;
+        for side in [LEFT, RIGHT] {
+            let (mut sum, mut n) = (0., 0);
+            for (order, active) in &self.ids.elevator_servos[side] {
+                let x = vars.read(order);
+                if vars.read(active) != 0. && x.is_finite() {
+                    sum += x;
+                    n += 1;
+                }
+            }
+            let order = if n > 0 && !missing.elevators[side].iter().any(|m| *m) { sum / n as f64 } else { f64::NAN };
+            s.elevators_deg[side] = self.elevator_followers[side].update(v[4], order, actuator_elevators_deg[side], band);
+        }
         self.response.update(xplm, v[3], v[4], [v[0], v[1], v[2]], &s);
         let ap_engaged = self.ids.ap_engaged.iter().any(|id| vars.read(id) != 0.);
         // X-Plane 11 only (1.0 on X-Plane 12): the aerodynamic elevator's
@@ -901,6 +934,7 @@ impl FlightControls {
             vertical_mode: vars.read(&self.ids.vertical_mode),
             elevator_order_deg: self.ids.elevator_orders.map(|id| vars.read(&id)),
             elevator_deg: s.elevators_deg,
+            actuator_elevator_deg: actuator_elevators_deg,
             ths_deg: s.ths_deg,
             stick_pitch: v[0],
             elevator_scale,

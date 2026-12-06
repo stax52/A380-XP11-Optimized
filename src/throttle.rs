@@ -173,8 +173,21 @@ pub fn angle_for_axis(table: &LookupTable, value: f64, has_reverser: bool) -> f6
     }
 }
 
-/// A plain throttle's forward travel at idle, CLB, FLX/MCT and TOGA: manual thrust gets the first 70 %.
-const XPLANE_FORWARD: [(f64, f64); 4] = [(0., IDLE_HI), (0.70, (CLB_LO + CLB_HI) / 2.), (0.85, (FLX_LO + FLX_HI) / 2.), (1., TOGA_HI)];
+/// A plain throttle's forward travel: manual thrust up to 55 %, then the CLB
+/// detent from 55 to 70 %, the FLX/MCT detent from 78 to 92 % and TOGA from
+/// 97 %. A desktop lever has no notches, so each detent is a wide stretch of
+/// travel; until v1.7 they were points (CLB at 70 %, FLX/MCT at 85 %, about
+/// 3 % wide), and on the 6 December flight a FLEX take-off went past FLX to
+/// TOGA, and a lever left at 87 % gave MAN THR.
+const XPLANE_FORWARD: [(f64, f64); 7] = [
+    (0., IDLE_HI),
+    (0.55, CLB_LO),
+    (0.70, CLB_HI),
+    (0.78, FLX_LO),
+    (0.92, FLX_HI),
+    (0.97, TOGA_LO),
+    (1., TOGA_HI),
+];
 
 fn piecewise(points: &[(f64, f64)], x: f64, forward: bool) -> f64 {
     let pts: Vec<(f64, f64)> = points.iter().map(|p| if forward { (p.0, p.1) } else { (p.1, p.0) }).collect();
@@ -976,11 +989,31 @@ mod tests {
     }
 
     #[test]
-    fn a_plain_throttle_reaches_climb_thrust_at_seventy_percent_of_its_travel() {
+    fn a_plain_throttle_has_wide_climb_flex_and_toga_detents() {
         let t = thrust_lever_angle_table();
-        assert!(close(angle_for_axis(&t, axis_for_xplane(0.70), true), TLA_CLIMB));
-        assert!(close(angle_for_axis(&t, axis_for_xplane(0.85), true), TLA_FLEX_MCT));
-        assert!(angle_for_axis(&t, axis_for_xplane(0.5), true) < TLA_CLIMB, "half travel is still manual thrust");
+        let tla = |r: f64| angle_for_axis(&t, axis_for_xplane(r), true);
+        for r in [0.55, 0.6, 0.625, 0.65, 0.7] {
+            assert!(close(tla(r), TLA_CLIMB), "CLB at {r}: {}", tla(r));
+        }
+        for r in [0.78, 0.8, 0.85, 0.875, 0.9, 0.92] {
+            assert!(close(tla(r), TLA_FLEX_MCT), "FLX/MCT at {r}: {}", tla(r));
+        }
+        for r in [0.97, 0.985, 1.0] {
+            assert!(close(tla(r), TLA_TOGA), "TOGA at {r}: {}", tla(r));
+        }
+        assert!(tla(0.5) < TLA_CLIMB && tla(0.5) > TLA_IDLE, "half travel is still manual thrust");
+        assert!(tla(0.74) > TLA_CLIMB && tla(0.74) < TLA_FLEX_MCT, "between CLB and FLX: manual thrust");
+        assert!(tla(0.945) > TLA_FLEX_MCT && tla(0.945) < TLA_TOGA, "between FLX and TOGA: manual thrust");
+        // Rising with the lever everywhere.
+        let mut last = -1.;
+        for i in 0..=1000 {
+            let a = axis_for_xplane(i as f64 / 1000.);
+            assert!(a > last, "{i}");
+            last = a;
+        }
+        // A detent set in the cockpit puts X-Plane's throttle mid-band.
+        assert!(close(xplane_for_axis(axis_for_angle(TLA_CLIMB)), 0.625));
+        assert!(close(xplane_for_axis(axis_for_angle(TLA_FLEX_MCT)), 0.85));
     }
 
     #[test]
