@@ -79,9 +79,10 @@ void fbw_fcu_bus_outputs(fbw_fcu *fcu, base_fcu_bus *out);
 // (efis_backup_activated, Fcu.cpp:77).
 void fbw_fcu_discrete_outputs(fbw_fcu *fcu, base_fcu_discrete_outputs *out);
 
-// X-Plane 11: scale FlyByWire's autopilot pitch gain (the pitch normal law's
-// ScheduledGain_Table_j, shared by every PRIM) by `scale` (1 = FlyByWire's).
-void fbw_xp11_set_ap_pitch_gain_scale(double scale);
+// X-Plane 11: FlyByWire's autopilot pitch gain (the pitch normal law's
+// ScheduledGain_Table_j, shared by every PRIM) times `scale`, at most
+// `max_g_per_deg` (1 and infinity = FlyByWire's).
+void fbw_xp11_set_ap_pitch_gain(double scale, double max_g_per_deg);
 // That gain, g per degree of pitch error, at a true airspeed (for tests).
 double fbw_xp11_ap_pitch_gain_at(double v_tas_kn);
 

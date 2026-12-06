@@ -42,7 +42,7 @@ extern "C" {
     fn fbw_prim_fctl_logic_outputs(prim: *mut RawPrim, out: *mut BasePrimFctlLogicOutputs);
     fn fbw_prim_diagnostics(prim: *mut RawPrim, out: *mut f64);
     fn fbw_prim_health_diagnostics(prim: *mut RawPrim, out: *mut bool);
-    fn fbw_xp11_set_ap_pitch_gain_scale(scale: f64);
+    fn fbw_xp11_set_ap_pitch_gain(scale: f64, max_g_per_deg: f64);
     fn fbw_xp11_ap_pitch_gain_at(v_tas_kn: f64) -> f64;
 
     fn fbw_sec_create(unit: i32) -> *mut RawSec;
@@ -76,10 +76,12 @@ fn check_layout() {
 /// One PRIM (`Prim` in FlyByWireInterface.h:132): general logic, flight
 /// envelope, flight guidance and flight controls.
 /// X-Plane 11: FlyByWire's autopilot pitch gain (pitch error to load factor,
-/// A380PitchNormalLaw's ScheduledGain) times `scale`, for every PRIM.
-pub fn set_ap_pitch_gain_scale(scale: f64) {
-    if scale.is_finite() && scale > 0. {
-        unsafe { fbw_xp11_set_ap_pitch_gain_scale(scale) }
+/// A380PitchNormalLaw's ScheduledGain, 0.1-0.5 g per degree from 100 to 300 kt
+/// true airspeed) times `scale` and at most `max_g_per_deg`, for every PRIM.
+/// `(1.0, f64::INFINITY)` is FlyByWire's own.
+pub fn set_ap_pitch_gain(scale: f64, max_g_per_deg: f64) {
+    if scale.is_finite() && scale > 0. && max_g_per_deg > 0. {
+        unsafe { fbw_xp11_set_ap_pitch_gain(scale, max_g_per_deg) }
     }
 }
 

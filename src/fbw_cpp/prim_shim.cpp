@@ -218,10 +218,11 @@ void fbw_fcu_discrete_outputs(fbw_fcu *f, base_fcu_discrete_outputs *out) {
   *out = f->fcu.getDiscreteOutputs();
 }
 
-void fbw_xp11_set_ap_pitch_gain_scale(double scale) {
+void fbw_xp11_set_ap_pitch_gain(double scale, double max_g_per_deg) {
   // The autopilot's pitch attitude error to load factor gain (only used with
   // an autopilot engaged: A380PitchNormalLaw.cpp, `if (*rtu_In_any_ap_engaged)`),
-  // scaled from FlyByWire's values, which are kept the first time.
+  // FlyByWire's values (kept the first time) times `scale`, at most
+  // `max_g_per_deg`.
   auto *p = parameters_of(PitchNormalLawParameters{});
   constexpr size_t n = sizeof(p->ScheduledGain_Table_j) / sizeof(p->ScheduledGain_Table_j[0]);
   static double original[n];
@@ -233,7 +234,8 @@ void fbw_xp11_set_ap_pitch_gain_scale(double scale) {
     kept = true;
   }
   for (size_t i = 0; i < n; ++i) {
-    p->ScheduledGain_Table_j[i] = original[i] * scale;
+    double g = original[i] * scale;
+    p->ScheduledGain_Table_j[i] = g < max_g_per_deg ? g : max_g_per_deg;
   }
 }
 
