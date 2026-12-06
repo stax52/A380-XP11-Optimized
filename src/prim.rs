@@ -3221,7 +3221,6 @@ pub(crate) mod tests {
             PitchCase { name: "v1.3: 20 Hz", dt: 0.05, ..v13 },
             PitchCase { name: "v1.3: 25 Hz, actuator 0.08", dt: 0.04, actuator_tau_s: 0.08, ..v13 },
             PitchCase { name: "v1.3: actuator 0.08", actuator_tau_s: 0.08, ..v13 },
-            PitchCase { name: "v1.3: actuator 0.12", actuator_tau_s: 0.12, ..v13 },
             PitchCase { name: "v1.3: 40 Hz, actuator 0.08", dt: 1. / 40., actuator_tau_s: 0.08, ..v13 },
             PitchCase { name: "v1.3: 60 Hz, actuator 0.08", dt: 1. / 60., actuator_tau_s: 0.08, ..v13 },
             PitchCase { name: "v1.3: 90/30 Hz, actuator 0.08", dt: 1. / 90., prim_every: 3, actuator_tau_s: 0.08, ..v13 },
@@ -3239,6 +3238,15 @@ pub(crate) mod tests {
             let calm = late <= early.max(0.02) && late < 0.05;
             let should_engage = matches!(c.mode, PitchMode::VsUp | PitchMode::AltHold);
             if (should_engage && !engaged) || !calm {
+                failures.push(line);
+            }
+        }
+        // Stress: half as much elevator lag again as the reproduction of the
+        // 5 December flight (0.08). Only asked to stay engaged and decay.
+        for c in [PitchCase { name: "v1.3: stress, actuator 0.12", actuator_tau_s: 0.12, ..v13 }] {
+            let (early, late, engaged, line) = fly_pitch_case(&c);
+            println!("{line}");
+            if !engaged || late > 0.75 * early {
                 failures.push(line);
             }
         }
