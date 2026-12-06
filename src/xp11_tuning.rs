@@ -25,6 +25,14 @@
 //! X-Plane 11's elevator for the autopilot to stay well damped from 25 to 60 fps;
 //! 0.45 keeps it damped with half as much lag again as the lab's reproduction of
 //! the flight (0.5 only just), and hand flying keeps the full elevator.
+//!
+//! That was not enough at the higher dynamic pressures of the 6 December climb
+//! and FL230 cruise (280-325 kt): v1.3 kept a 2.5-2.9 s, 0.2-0.4 g peak-to-peak
+//! oscillation going. `autopilot_pitch_gain_max` (default 0.2 g per degree) holds
+//! FlyByWire's autopilot gain to what it is at 200 kt true airspeed, so it
+//! changes nothing slower than that (approach, flare). In the lab, carried to
+//! those flights' conditions, this damps the loop at FL230 and FL350 with up to
+//! twice the elevator lag fitted to the flight.
 
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -33,17 +41,17 @@ pub const FILE: &str = "Output/preferences/fbw_a380x_xp11_tuning.ini";
 const RELOAD: Duration = Duration::from_secs(2);
 const TEMPLATE: &str = "; A380 X-Plane 11 tuning, read every 2 seconds while X-Plane runs.\n\
 ; elevator_scale: strength of the elevator in X-Plane 11's flight model.\n\
-; 1.0 = unchanged. Try 0.8, 0.7 or 0.6 if the autopilot porpoises or pitch feels too sensitive.\n\
+; 1.0 = unchanged (recommended).\n\
 elevator_scale=1.0\n\
 ; autopilot_elevator_scale: the elevator strength while the autopilot flies (0.45 = a little under half).\n\
 autopilot_elevator_scale=0.45\n\
 ; autopilot_pitch_gain_max: the most load factor (g) the autopilot asks per degree of pitch error.\n\
-autopilot_pitch_gain_max=0.3\n";
+autopilot_pitch_gain_max=0.2\n";
 
 /// `autopilot_pitch_gain_max` when the file does not set it: FlyByWire's
 /// autopilot asks 0.5 g per degree of pitch error from 300 kt true airspeed
 /// (0.3 at 250 kt, 0.2 at 200 kt; A380PitchNormalLaw's ScheduledGain).
-pub const AUTOPILOT_PITCH_GAIN_MAX: f64 = 0.3;
+pub const AUTOPILOT_PITCH_GAIN_MAX: f64 = 0.2;
 
 /// `autopilot_elevator_scale` when the file does not set it.
 pub const AUTOPILOT_ELEVATOR_SCALE: f64 = 0.45;
@@ -215,7 +223,7 @@ mod tests {
     }
 
     #[test]
-    fn the_autopilot_pitch_gain_ceiling_is_read_clamped_and_defaults_to_0_3() {
+    fn the_autopilot_pitch_gain_ceiling_is_read_clamped_and_defaults_to_0_2() {
         assert_eq!(parse_autopilot_pitch_gain_max(""), AUTOPILOT_PITCH_GAIN_MAX);
         assert_eq!(parse_autopilot_pitch_gain_max(TEMPLATE), AUTOPILOT_PITCH_GAIN_MAX);
         assert_eq!(parse_autopilot_pitch_gain_max("autopilot_pitch_gain_max = 0,25"), 0.25);

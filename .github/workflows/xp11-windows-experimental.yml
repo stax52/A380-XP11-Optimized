@@ -74,9 +74,9 @@ jobs:
           Copy-Item target/x86_64-pc-windows-gnu/release/fbw_a380_systems.dll out/win.xpl
           $hash = (Get-FileHash out/win.xpl -Algorithm SHA256).Hash
           "SHA256: $hash" | Set-Content out/SHA256.txt
-          "Experimental v1.3 XP11 autopilot pitch candidate: the flight computers now see the aircraft's attitude, pitch rate and load factor from the current frame instead of one frame late, which made the autopilot pitch loop oscillate and drop out on X-Plane 11, and while an autopilot is engaged the elevator is eased to 0.45 of its strength over two seconds for stability margin (hand flying keeps the full elevator). Checked in an offline closed-loop simulation; not yet flown. Keeps v1.2 (Output/preferences/fbw_a380x_xp11_tuning.ini: elevator_scale 1.0 and the new autopilot_elevator_scale 0.45 are the defaults; no need to create or edit it), v1.1 (steady engine idle, autopilot recorder) and the v1.0 pitch trim. Replace plugins/fbw_a380_systems/64/win.xpl (keep a backup). Log.txt should show: XP11 compatibility candidate v1.3-ap-pitch-20261206. Source commit: $env:GITHUB_SHA. Not simulator validated." | Set-Content out/README.txt
+          "Experimental v1.4 XP11 autopilot pitch candidate: the autopilot asks at most 0.2 g per degree of pitch error (FlyByWire asks up to 0.5 g above 300 kt true airspeed), which damps the up-and-down motion v1.3 still had in the climb and cruise; slower than 200 kt nothing changes. Keeps v1.3 (flight computers see this frame's attitude, autopilot elevator 0.45), v1.2/v1.1/v1.0. Tuning file Output/preferences/fbw_a380x_xp11_tuning.ini: no need to edit it (autopilot_pitch_gain_max 0.2 is the default even if the line is missing). Replace plugins/fbw_a380_systems/64/win.xpl (keep a backup). Log.txt should show: XP11 compatibility candidate v1.4-ap-gain-20261206. Source commit: $env:GITHUB_SHA. Checked in an offline closed-loop simulation; not yet flown." | Set-Content out/README.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: xp11-v13-ap-pitch-win
+          name: xp11-v14-ap-gain-win
           path: a380/out/*
           if-no-files-found: error

@@ -3089,6 +3089,11 @@ pub(crate) mod tests {
     /// Flies one case: 20 s hands off, a 1 deg/s pitch-rate kick, the
     /// autopilot engaged (or not), 70 s more. Returns the load factor's
     /// peak-to-peak in 10..20 s and 60..70 s after the kick, and a log line.
+    thread_local! {
+        /// The altitude the last `fly_pitch_case` ended at.
+        static LAST_ALT_FT: std::cell::Cell<f64> = const { std::cell::Cell::new(0.) };
+    }
+
     fn plant_vs_fpm(plant: &PitchPlant, c: &PitchCase) -> f64 {
         c.speed.tas_m_s() * (plant.theta - plant.alpha).sin() * 196.850_4
     }
@@ -3244,6 +3249,7 @@ pub(crate) mod tests {
             plant.h_ft,
             step_note,
         );
+        LAST_ALT_FT.with(|a| a.set(plant.h_ft));
         (early, late, ap_engaged, line)
     }
 
@@ -3289,115 +3295,112 @@ pub(crate) mod tests {
             ap_scale: Some(crate::xp11_tuning::AUTOPILOT_ELEVATOR_SCALE),
             ..fixed
         };
-        // Which autopilot elevator strength? Hard conditions, elevator_scale 1.0.
-        for ap in [1.0, 0.5, 0.45] {
-            for (label, hz, every, tau) in [
-                ("30 Hz, actuator 0.08", 30., 1, 0.08),
-                ("30 Hz, actuator 0.12", 30., 1, 0.12),
-                ("45 Hz, actuator 0.08", 45., 1, 0.08),
-                ("60 Hz, actuator 0.08", 60., 1, 0.08),
-                ("90 Hz plant, 30 Hz PRIM, act 0.08", 90., 3, 0.08),
-            ] {
-                let c = PitchCase { name: "sweep", dt: 1. / hz, prim_every: every, actuator_tau_s: tau, ap_scale: Some(ap), ..v13 };
-                let (_, _, _, line) = fly_pitch_case(&c);
-                println!("{line} [ap scale {ap}, {label}]");
-            }
-        }
-        // The 6 December climb: v1.3 as flown (23 fps, the actuator as fitted
-        // to that flight: 0.10 s), then the autopilot's elevator and gain.
+        // The 6 December flight: v1.3 as flown in the climb (23 fps, the
+        // actuator as fitted to that flight: 0.10 s) and in the FL230 cruise
+        // (27 fps), where it kept a 2.5-2.9 s, 0.2-0.4 g oscillation going.
         let flown = PitchCase {
-            name: "climb 280: v1.3 as flown",
+            name: "v1.3 as flown: climb 280",
             speed: Speed::CLIMB_280,
             dt: 1. / 23.,
             actuator_tau_s: 0.10,
             ..v13
         };
-        println!("XP11GAIN at 373 kt TAS: {:.3} g/deg", crate::fbw_computers::ap_pitch_gain_at(373.));
+        println!("XP11GAIN FlyByWire's at 373 kt TAS: {:.3} g/deg", crate::fbw_computers::ap_pitch_gain_at(373.));
+        let flown_fl230 = PitchCase { name: "v1.3 as flown: FL230 325 kt", speed: Speed::CRUISE_FL230, dt: 1. / 27., ..flown };
         for c in [
             flown,
-            PitchCase { name: "climb 280: 92 Hz plant, 23 Hz PRIM", dt: 1. / 92., prim_every: 4, ..flown },
-            PitchCase { name: "climb 280: trace", trace: true, ..flown },
+            PitchCase { name: "v1.3: climb 280, 92/23 Hz", dt: 1. / 92., prim_every: 4, ..flown },
+            flown_fl230,
+            PitchCase { name: "v1.3: FL230, actuator 0.15", actuator_tau_s: 0.15, ..flown_fl230 },
+            PitchCase { name: "v1.3: FL350 M.85, 108/27 Hz", speed: Speed::CRUISE, dt: 1. / 108., prim_every: 4, ..flown },
         ] {
             println!("{}", fly_pitch_case(&c).3);
         }
-        // Which fix? Autopilot elevator strength and a ceiling on FlyByWire's
-        // autopilot pitch gain, across conditions.
-        let conditions = [
-            ("FL230 325 kt, 27 Hz, act 0.10", Speed::CRUISE_FL230, 1. / 27., 1, 0.10),
-            ("FL230 325 kt, 108/27 Hz, act 0.10", Speed::CRUISE_FL230, 1. / 108., 4, 0.10),
-            ("FL230 325 kt, 27 Hz, act 0.15", Speed::CRUISE_FL230, 1. / 27., 1, 0.15),
-            ("climb 280, 92/23 Hz, act 0.10", Speed::CLIMB_280, 1. / 92., 4, 0.10),
-            ("climb 280, 23 Hz, act 0.15", Speed::CLIMB_280, 1. / 23., 1, 0.15),
-            ("FL350 M.85, 108/27 Hz, act 0.10", Speed::CRUISE, 1. / 108., 4, 0.10),
-            ("lab 264, 90/30 Hz, act 0.08", Speed::LAB, 1. / 90., 3, 0.08),
-        ];
-        for (ap, max) in [
-            (0.45, f64::INFINITY),
-            (0.45, 0.3),
-            (0.45, 0.2),
-            (0.45, 0.15),
-            (0.3, 0.3),
-            (0.3, 0.2),
-            (0.6, 0.2),
-            (1.0, 0.15),
-        ] {
-            for (label, speed, dt, every, tau) in conditions {
-                let c = PitchCase {
-                    name: "matrix",
-                    speed,
-                    dt,
-                    prim_every: every,
-                    actuator_tau_s: tau,
-                    ap_scale: Some(ap),
-                    ap_gain_max: max,
-                    ..flown
-                };
-                println!("{} [ap elevator {ap}, gain max {max}, {label}]", fly_pitch_case(&c).3);
-            }
-        }
-        for c in [
-            PitchCase { name: "trace FL230 v1.3", speed: Speed::CRUISE_FL230, dt: 1. / 108., prim_every: 4, trace: true, ..flown },
-            PitchCase { name: "manual hands-off, FL230", mode: PitchMode::Off, speed: Speed::CRUISE_FL230, dt: 1. / 108., prim_every: 4, ..flown },
-            PitchCase { name: "manual stick step, FL230", mode: PitchMode::StickStep, speed: Speed::CRUISE_FL230, dt: 1. / 108., prim_every: 4, ..flown },
-        ] {
-            println!("{}", fly_pitch_case(&c).3);
-        }
+        // v1.4: v1.3 plus FlyByWire's autopilot pitch gain held to the
+        // default autopilot_pitch_gain_max (0.2 g per degree; FlyByWire asks
+        // up to 0.5 above 300 kt true airspeed).
+        let v14 = PitchCase {
+            name: "v1.4",
+            ap_gain_max: crate::xp11_tuning::AUTOPILOT_PITCH_GAIN_MAX,
+            ..v13
+        };
+        println!(
+            "XP11GAIN v1.4 at 150/250/373 kt TAS: {:.3} {:.3} {:.3} g/deg (FlyByWire's at 373: {:.3})",
+            {
+                crate::fbw_computers::set_ap_pitch_gain(1.0, v14.ap_gain_max);
+                crate::fbw_computers::ap_pitch_gain_at(150.)
+            },
+            crate::fbw_computers::ap_pitch_gain_at(250.),
+            crate::fbw_computers::ap_pitch_gain_at(373.),
+            {
+                crate::fbw_computers::set_ap_pitch_gain(1.0, f64::INFINITY);
+                crate::fbw_computers::ap_pitch_gain_at(373.)
+            },
+        );
+        let climb = PitchCase { name: "v1.4: climb 280, 23 Hz", speed: Speed::CLIMB_280, dt: 1. / 23., actuator_tau_s: 0.10, ..v14 };
+        let fl230 = PitchCase { name: "v1.4: FL230 325 kt, 27 Hz", speed: Speed::CRUISE_FL230, dt: 1. / 27., actuator_tau_s: 0.10, ..v14 };
+        let fl350 = PitchCase { name: "v1.4: FL350 M.85, 27 Hz", speed: Speed::CRUISE, dt: 1. / 27., actuator_tau_s: 0.10, ..v14 };
         let must_hold = [
-            v13,
-            PitchCase { name: "v1.3: altitude hold", mode: PitchMode::AltHold, ..v13 },
-            PitchCase { name: "v1.3: 20 Hz", dt: 0.05, ..v13 },
-            PitchCase { name: "v1.3: 25 Hz, actuator 0.08", dt: 0.04, actuator_tau_s: 0.08, ..v13 },
-            PitchCase { name: "v1.3: actuator 0.08", actuator_tau_s: 0.08, ..v13 },
-            PitchCase { name: "v1.3: 40 Hz, actuator 0.08", dt: 1. / 40., actuator_tau_s: 0.08, ..v13 },
-            PitchCase { name: "v1.3: 60 Hz, actuator 0.08", dt: 1. / 60., actuator_tau_s: 0.08, ..v13 },
-            PitchCase { name: "v1.3: 90/30 Hz, actuator 0.08", dt: 1. / 90., prim_every: 3, actuator_tau_s: 0.08, ..v13 },
-            PitchCase { name: "v1.3: elevator_scale 0.7", elevator_power: 1.0, actuator_tau_s: 0.08, ..v13 },
-            PitchCase { name: "v1.3: disconnect at 40 s", mode: PitchMode::VsThenDisconnect, actuator_tau_s: 0.08, ..v13 },
-            PitchCase { name: "v1.3: manual hands-off", mode: PitchMode::Off, ..v13 },
-            PitchCase { name: "v1.3: trace", trace: true, actuator_tau_s: 0.08, ..v13 },
+            v14,
+            PitchCase { name: "v1.4: altitude hold", mode: PitchMode::AltHold, ..v14 },
+            PitchCase { name: "v1.4: 20 Hz", dt: 0.05, ..v14 },
+            PitchCase { name: "v1.4: 25 Hz, actuator 0.08", dt: 0.04, actuator_tau_s: 0.08, ..v14 },
+            PitchCase { name: "v1.4: actuator 0.08", actuator_tau_s: 0.08, ..v14 },
+            PitchCase { name: "v1.4: 60 Hz, actuator 0.08", dt: 1. / 60., actuator_tau_s: 0.08, ..v14 },
+            PitchCase { name: "v1.4: 90/30 Hz, actuator 0.08", dt: 1. / 90., prim_every: 3, actuator_tau_s: 0.08, ..v14 },
+            PitchCase { name: "v1.4: elevator_scale 0.7", elevator_power: 1.0, actuator_tau_s: 0.08, ..v14 },
+            PitchCase { name: "v1.4: disconnect at 40 s", mode: PitchMode::VsThenDisconnect, actuator_tau_s: 0.08, ..v14 },
+            PitchCase { name: "v1.4: manual hands-off", mode: PitchMode::Off, ..v14 },
+            climb,
+            PitchCase { name: "v1.4: climb 280, 92/23 Hz", dt: 1. / 92., prim_every: 4, ..climb },
+            PitchCase { name: "v1.4: climb 280, 40 Hz", dt: 1. / 40., ..climb },
+            fl230,
+            PitchCase { name: "v1.4: FL230, 108/27 Hz", dt: 1. / 108., prim_every: 4, ..fl230 },
+            PitchCase { name: "v1.4: FL230, 45 Hz", dt: 1. / 45., ..fl230 },
+            PitchCase { name: "v1.4: FL230, disconnect at 40 s", mode: PitchMode::VsThenDisconnect, ..fl230 },
+            PitchCase { name: "v1.4: FL230, manual hands-off", mode: PitchMode::Off, ..fl230 },
+            fl350,
+            PitchCase { name: "v1.4: FL350, 108/27 Hz", dt: 1. / 108., prim_every: 4, ..fl350 },
+            PitchCase { name: "v1.4: FL350, manual hands-off", mode: PitchMode::Off, ..fl350 },
+            PitchCase { name: "v1.4: trace FL230", trace: true, ..fl230 },
         ];
-        let stick = PitchCase { name: "v1.3: manual stick step", mode: PitchMode::StickStep, ..v13 };
-        println!("{}", fly_pitch_case(&stick).3);
+        for c in [
+            PitchCase { name: "v1.4: manual stick step", mode: PitchMode::StickStep, ..v14 },
+            PitchCase { name: "v1.4: FL230 manual stick step", mode: PitchMode::StickStep, ..fl230 },
+            PitchCase { name: "v1.4: V/S push at 40 s", mode: PitchMode::VsThenPush, ..v14 },
+        ] {
+            println!("{}", fly_pitch_case(&c).3);
+        }
         let mut failures = Vec::new();
         for c in &must_hold {
             let (early, late, engaged, line) = fly_pitch_case(c);
             println!("{line}");
             let calm = late <= early.max(0.02) && late < 0.05;
             let should_engage = matches!(c.mode, PitchMode::VsUp | PitchMode::AltHold);
-            if (should_engage && !engaged) || !calm {
+            // V/S 1500 fpm from 10,000 ft must still be flown (FBW's own
+            // vertical speed acceleration limits take ~25 s to reach it).
+            let climbed = c.mode != PitchMode::VsUp || LAST_ALT_FT.with(|a| a.get()) > 11_000.;
+            if (should_engage && !engaged) || !calm || !climbed {
                 failures.push(line);
             }
         }
-        // Stress: half as much elevator lag again as the reproduction of the
-        // 5 December flight (0.08). Only asked to stay engaged and decay.
-        for c in [PitchCase { name: "v1.3: stress, actuator 0.12", actuator_tau_s: 0.12, ..v13 }] {
+        // Stress: more elevator lag than any flight has shown (the 6 December
+        // flight fitted 0.10 s and behaved like the lab's 0.15). Only asked to
+        // stay engaged and decay.
+        for c in [
+            PitchCase { name: "v1.4: stress, actuator 0.12", actuator_tau_s: 0.12, ..v14 },
+            PitchCase { name: "v1.4: stress, climb 280 act 0.15", actuator_tau_s: 0.15, ..climb },
+            PitchCase { name: "v1.4: stress, FL230 act 0.15", actuator_tau_s: 0.15, ..fl230 },
+            PitchCase { name: "v1.4: stress, FL230 act 0.20", actuator_tau_s: 0.20, ..fl230 },
+            PitchCase { name: "v1.4: stress, FL350 act 0.15", actuator_tau_s: 0.15, ..fl350 },
+        ] {
             let (early, late, engaged, line) = fly_pitch_case(&c);
             println!("{line}");
-            if !engaged || late > 0.75 * early {
+            if !engaged || late > 0.75 * early.max(0.02) {
                 failures.push(line);
             }
         }
-        assert!(failures.is_empty(), "v1.3 autopilot pitch loop not calm:\n{}", failures.join("\n"));
+        assert!(failures.is_empty(), "v1.4 autopilot pitch loop not calm:\n{}", failures.join("\n"));
     }
 
     /// onward -- this is the regression `b()` (a plain `!= 0` boolean cast)
