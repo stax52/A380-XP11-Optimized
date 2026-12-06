@@ -12,8 +12,8 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: xp11-v13-ap-pitch-win
-          run-id: 47589520161
+          name: xp11-v14-ap-gain-win
+          run-id: 47680088755
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: build
       - name: Commit the build to tmp/xp11-pitch-trim-build
@@ -22,13 +22,13 @@ jobs:
           ls -la build
           (cd build && sha256sum win.xpl && cat SHA256.txt)
           cd build
-          zip -9 -q ../xp11-v13-ap-pitch-win.zip win.xpl README.txt SHA256.txt
+          zip -9 -q ../xp11-v14-ap-gain-win.zip win.xpl README.txt SHA256.txt
           cd ..
-          mkdir pub && mv xp11-v13-ap-pitch-win.zip pub/
+          mkdir pub && mv xp11-v14-ap-gain-win.zip pub/
           cd pub
           git init -q -b tmp/xp11-pitch-trim-build
           git config user.name "github-actions"
           git config user.email "github-actions@users.noreply.github.com"
-          git add xp11-v13-ap-pitch-win.zip
-          git commit -q -m "Temporary: XP11 v1.3 autopilot pitch build from run 47589520161"
+          git add xp11-v14-ap-gain-win.zip
+          git commit -q -m "Temporary: XP11 v1.4 autopilot gain build from run 47680088755"
           git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" tmp/xp11-pitch-trim-build
