@@ -79,6 +79,12 @@ void fbw_fcu_bus_outputs(fbw_fcu *fcu, base_fcu_bus *out);
 // (efis_backup_activated, Fcu.cpp:77).
 void fbw_fcu_discrete_outputs(fbw_fcu *fcu, base_fcu_discrete_outputs *out);
 
+// X-Plane 11: scale FlyByWire's autopilot pitch gain (the pitch normal law's
+// ScheduledGain_Table_j, shared by every PRIM) by `scale` (1 = FlyByWire's).
+void fbw_xp11_set_ap_pitch_gain_scale(double scale);
+// That gain, g per degree of pitch error, at a true airspeed (for tests).
+double fbw_xp11_ap_pitch_gain_at(double v_tas_kn);
+
 // sizeof checks for the Rust side, as this compiler laid the structs out.
 size_t fbw_prim_inputs_size(void);
 size_t fbw_sec_inputs_size(void);

@@ -18,6 +18,8 @@
 
 #include "fbw_types_layout.h"
 
+#include "A380PitchNormalLaw.h"
+
 struct fbw_prim {
   Prim prim;
   SimConnectInterface client_data;
@@ -36,6 +38,21 @@ namespace {
 void *zeroed(size_t size) {
   return std::calloc(1, size);
 }
+
+// The pitch normal law's parameters are a private static member. An explicit
+// instantiation may name it ([temp.spec.general]/6: access is not checked in
+// one), which hands its address to a friend function declared here.
+struct PitchNormalLawParameters {
+  using type = A380PitchNormalLaw::Parameters_A380PitchNormalLaw_T *;
+};
+PitchNormalLawParameters::type parameters_of(PitchNormalLawParameters);
+template <typename Tag, typename Tag::type Address>
+struct Expose {
+  friend typename Tag::type parameters_of(Tag) {
+    return Address;
+  }
+};
+template struct Expose<PitchNormalLawParameters, &A380PitchNormalLaw::A380PitchNormalLaw_rtP>;
 
 }  // namespace
 
@@ -199,6 +216,40 @@ void fbw_fcu_bus_outputs(fbw_fcu *f, base_fcu_bus *out) {
 
 void fbw_fcu_discrete_outputs(fbw_fcu *f, base_fcu_discrete_outputs *out) {
   *out = f->fcu.getDiscreteOutputs();
+}
+
+void fbw_xp11_set_ap_pitch_gain_scale(double scale) {
+  // The autopilot's pitch attitude error to load factor gain (only used with
+  // an autopilot engaged: A380PitchNormalLaw.cpp, `if (*rtu_In_any_ap_engaged)`),
+  // scaled from FlyByWire's values, which are kept the first time.
+  auto *p = parameters_of(PitchNormalLawParameters{});
+  constexpr size_t n = sizeof(p->ScheduledGain_Table_j) / sizeof(p->ScheduledGain_Table_j[0]);
+  static double original[n];
+  static bool kept = false;
+  if (!kept) {
+    for (size_t i = 0; i < n; ++i) {
+      original[i] = p->ScheduledGain_Table_j[i];
+    }
+    kept = true;
+  }
+  for (size_t i = 0; i < n; ++i) {
+    p->ScheduledGain_Table_j[i] = original[i] * scale;
+  }
+}
+
+double fbw_xp11_ap_pitch_gain_at(double v_tas_kn) {
+  auto *p = parameters_of(PitchNormalLawParameters{});
+  const double *bp = p->ScheduledGain_BreakpointsForDimension1_h;
+  const double *t = p->ScheduledGain_Table_j;
+  if (v_tas_kn <= bp[0]) {
+    return t[0];
+  }
+  for (size_t i = 1; i < 7; ++i) {
+    if (v_tas_kn <= bp[i]) {
+      return t[i - 1] + (t[i] - t[i - 1]) * (v_tas_kn - bp[i - 1]) / (bp[i] - bp[i - 1]);
+    }
+  }
+  return t[6];
 }
 
 size_t fbw_prim_inputs_size(void) {

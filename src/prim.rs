@@ -2903,9 +2903,39 @@ pub(crate) mod tests {
         VsThenDisconnect,
     }
 
+    /// The airspeed a case flies at: the ADR words the computers read, and
+    /// the equivalent and true airspeed the airframe is carried to.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    struct Speed {
+        cas_kt: f64,
+        tas_kt: f64,
+        plant_eas_kt: f64,
+        plant_tas_m_s: f64,
+    }
+
+    impl Speed {
+        /// The first cases' (words 220/264 kt, the airframe where it was
+        /// identified: 247 kt EAS, 148 m/s TAS).
+        const LAB: Speed = Speed { cas_kt: 220., tas_kt: 264., plant_eas_kt: 247., plant_tas_m_s: PLANT_TAS_M_S };
+        /// The 6 December climb (FL160-200, ~280 kt, 192 m/s TAS, 23 fps), where
+        /// v1.3's autopilot kept a 2.85 s, +-0.1 g oscillation going.
+        const CLIMB_280: Speed = Speed { cas_kt: 280., tas_kt: 373., plant_eas_kt: 280., plant_tas_m_s: 192. };
+        /// Dynamic pressure and true airspeed relative to the identification.
+        fn ratios(&self) -> (f64, f64) {
+            ((self.plant_eas_kt / 247.).powi(2), self.plant_tas_m_s / PLANT_TAS_M_S)
+        }
+        fn tas_m_s(&self) -> f64 {
+            self.plant_tas_m_s
+        }
+    }
+
     #[derive(Clone, Copy, Debug)]
     struct PitchCase {
         name: &'static str,
+        speed: Speed,
+        /// FlyByWire's autopilot pitch gain times this
+        /// (`fbw_computers::set_ap_pitch_gain_scale`).
+        ap_gain: f64,
         dt: f64,
         /// Multiplies `PLANT_MD`: 1/0.7 is the X-Plane 11 elevator unscaled.
         elevator_power: f64,
@@ -2944,6 +2974,7 @@ pub(crate) mod tests {
         vs_baro_fpm: f64,
         h_ft: f64,
         fpa_deg: f64,
+        gs_kt: f64,
     }
 
     #[derive(Default)]
@@ -2963,13 +2994,17 @@ pub(crate) mod tests {
             let k = if c.actuator_tau_s > 0. { dt / (dt + c.actuator_tau_s) } else { 1. };
             let max_step = 40f64.to_radians() * dt;
             self.delta += ((target - self.delta) * k).clamp(-max_step, max_step);
-            let adot = PLANT_ZA * self.alpha + PLANT_ZQ * self.q + PLANT_ZD * self.delta;
-            let qdot = PLANT_MA * self.alpha + PLANT_MQ * self.q + PLANT_MD * elevator_power * self.delta;
+            // Derivatives identified at 247 kt EAS / 148 m/s TAS, carried to
+            // the case's airspeed: M_alpha and M_delta with dynamic pressure,
+            // Z_alpha, Z_delta and M_q with dynamic pressure over speed.
+            let (rq, rv) = c.speed.ratios();
+            let adot = PLANT_ZA * rq / rv * self.alpha + (1. + (PLANT_ZQ - 1.) * rq / rv) * self.q + PLANT_ZD * rq / rv * self.delta;
+            let qdot = PLANT_MA * rq * self.alpha + PLANT_MQ * rq / rv * self.q + PLANT_MD * rq * elevator_power * self.delta;
             self.alpha += adot * dt;
             self.q += qdot * dt;
             self.theta += self.q * dt;
             let gamma = self.theta - self.alpha;
-            let vs_fpm = PLANT_TAS_M_S * gamma.sin() * 196.850_4;
+            let vs_fpm = c.speed.tas_m_s() * gamma.sin() * 196.850_4;
             self.h_ft += vs_fpm / 60. * dt;
             let kb = if c.baro_vs_tau_s > 0. { dt / (dt + c.baro_vs_tau_s) } else { 1. };
             self.vs_baro_fpm += (vs_fpm - self.vs_baro_fpm) * kb;
@@ -2977,7 +3012,8 @@ pub(crate) mod tests {
                 pitch_deg: PLANT_THETA0_DEG + self.theta.to_degrees(),
                 alpha_deg: PLANT_ALPHA0_DEG + self.alpha.to_degrees(),
                 q_deg_s: self.q.to_degrees(),
-                nz_g: gamma.cos() + PLANT_TAS_M_S * (self.q - adot) / 9.81,
+                nz_g: gamma.cos() + c.speed.tas_m_s() * (self.q - adot) / 9.81,
+                gs_kt: c.speed.tas_m_s() * gamma.cos() * 1.943_844,
                 vs_fpm,
                 vs_baro_fpm: self.vs_baro_fpm,
                 h_ft: self.h_ft,
@@ -3016,7 +3052,7 @@ pub(crate) mod tests {
             rig.vars.set(&v("BODY_ROTATION_RATE_Y"), 0.);
             rig.vars.set(&v("BODY_ROTATION_RATE_Z"), 0.);
             rig.vars.set(&v("VERTICAL_SPEED"), now.vs_fpm);
-            rig.vars.set(&v("GROUND_SPEED"), PLANT_TAS_M_S * now.fpa_deg.to_radians().cos() * 1.943_844);
+            rig.vars.set(&v("GROUND_SPEED"), now.gs_kt);
         }
         rig.readings.nz_g = now.nz_g;
         rig.readings.body_rotation_velocity_rad_s = crate::sensors::body_rotation_velocity_rad_s(0., now.q_deg_s.to_radians(), 0.);
@@ -3044,7 +3080,18 @@ pub(crate) mod tests {
     /// autopilot engaged (or not), 70 s more. Returns the load factor's
     /// peak-to-peak in 10..20 s and 60..70 s after the kick, and a log line.
     fn fly_pitch_case(c: &PitchCase) -> (f64, f64, bool, String) {
-        let mut rig = Rig::new(false, 220., 2_500.);
+        crate::fbw_computers::set_ap_pitch_gain_scale(c.ap_gain);
+        let result = fly_pitch_case_at_gain(c);
+        crate::fbw_computers::set_ap_pitch_gain_scale(1.0);
+        result
+    }
+
+    fn fly_pitch_case_at_gain(c: &PitchCase) -> (f64, f64, bool, String) {
+        let mut rig = Rig::new(false, c.speed.cas_kt as f32, 2_500.);
+        for n in 1..=3 {
+            rig.vars.word(&format!("A32NX_ADIRS_ADR_{n}_TRUE_AIRSPEED"), c.speed.tas_kt as f32);
+            rig.vars.word(&format!("A32NX_ADIRS_ADR_{n}_MACH"), (c.speed.tas_kt / 619.) as f32);
+        }
         let mut plant = PitchPlant { h_ft: 10_000., ..Default::default() };
         let mut history: std::collections::VecDeque<PitchSensors> = Default::default();
         let order_name = "A32NX_LEFT_INBOARD_ELEV_GREEN_COMMANDED_POSITION";
@@ -3133,6 +3180,18 @@ pub(crate) mod tests {
             w.iter().cloned().fold(f64::MIN, f64::max) - w.iter().cloned().fold(f64::MAX, f64::min)
         };
         let (early, late) = (p2p(10., 20.), p2p(60., 70.));
+        // The oscillation's period over 30..70 s, from upward crossings of
+        // its mean (0 when it has none to speak of).
+        let period = {
+            let w = &nz[frames(30.)..frames(70.)];
+            let mean = w.iter().sum::<f64>() / w.len() as f64;
+            let ups: Vec<usize> = (1..w.len()).filter(|&i| w[i - 1] < mean && w[i] >= mean).collect();
+            if ups.len() >= 3 && p2p(30., 70.) > 0.01 {
+                (ups[ups.len() - 1] - ups[0]) as f64 * c.dt / (ups.len() - 1) as f64
+            } else {
+                0.
+            }
+        };
         let ap_engaged = rig.vars.value("A32NX_AUTOPILOT_ACTIVE") != 0.;
         let step_note = if c.mode == PitchMode::VsThenDisconnect {
             format!(" | after disconnect: nz p-p {:.3} g in 40..50 s", p2p(40., 50.))
@@ -3148,13 +3207,14 @@ pub(crate) mod tests {
             String::new()
         };
         let line = format!(
-            "XP11PITCH {:<34} ap {} vmode {:>2} | nz p-p {:.3} -> {:.3} g (x{:.2}) | max elevator order {:.1} deg | alt {:.0} ft{}",
+            "XP11PITCH {:<34} ap {} vmode {:>2} | nz p-p {:.3} -> {:.3} g (x{:.2}), period {:.2} s | max elevator order {:.1} deg | alt {:.0} ft{}",
             c.name,
             rig.vars.value("A32NX_AUTOPILOT_ACTIVE"),
             rig.vars.value("A32NX_FMA_VERTICAL_MODE"),
             early,
             late,
             late / early.max(1e-6),
+            period,
             max_order,
             plant.h_ft,
             step_note,
@@ -3171,6 +3231,8 @@ pub(crate) mod tests {
         // (power 1.0; 1/0.7 is elevator_scale 1.0).
         let fixed = PitchCase {
             name: "fixed: V/S 30 Hz",
+            speed: Speed::LAB,
+            ap_gain: 1.0,
             dt: 1. / 30.,
             elevator_power: 1.0,
             actuator_tau_s: 0.04,
@@ -3213,6 +3275,35 @@ pub(crate) mod tests {
                 let c = PitchCase { name: "sweep", dt: 1. / hz, prim_every: every, actuator_tau_s: tau, ap_scale: Some(ap), ..v13 };
                 let (_, _, _, line) = fly_pitch_case(&c);
                 println!("{line} [ap scale {ap}, {label}]");
+            }
+        }
+        // The 6 December climb: v1.3 as flown (23 fps, the actuator as fitted
+        // to that flight: 0.10 s), then the autopilot's elevator and gain.
+        let flown = PitchCase {
+            name: "climb 280: v1.3 as flown",
+            speed: Speed::CLIMB_280,
+            dt: 1. / 23.,
+            actuator_tau_s: 0.10,
+            ..v13
+        };
+        println!("XP11GAIN at 373 kt TAS: {:.3} g/deg", crate::fbw_computers::ap_pitch_gain_at(373.));
+        for c in [
+            flown,
+            PitchCase { name: "climb 280: 92 Hz plant, 23 Hz PRIM", dt: 1. / 92., prim_every: 4, ..flown },
+            PitchCase { name: "climb 280: trace", trace: true, ..flown },
+        ] {
+            println!("{}", fly_pitch_case(&c).3);
+        }
+        for ap in [0.45, 0.35, 0.25] {
+            for gain in [1.0, 0.7, 0.5] {
+                for (label, dt, every, tau) in [
+                    ("23 Hz, act 0.10", 1. / 23., 1, 0.10),
+                    ("92/23 Hz, act 0.10", 1. / 92., 4, 0.10),
+                    ("23 Hz, act 0.15", 1. / 23., 1, 0.15),
+                ] {
+                    let c = PitchCase { name: "climb 280 sweep", dt, prim_every: every, actuator_tau_s: tau, ap_scale: Some(ap), ap_gain: gain, ..flown };
+                    println!("{} [ap elevator {ap}, ap gain {gain}, {label}]", fly_pitch_case(&c).3);
+                }
             }
         }
         let must_hold = [

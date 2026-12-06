@@ -42,6 +42,8 @@ extern "C" {
     fn fbw_prim_fctl_logic_outputs(prim: *mut RawPrim, out: *mut BasePrimFctlLogicOutputs);
     fn fbw_prim_diagnostics(prim: *mut RawPrim, out: *mut f64);
     fn fbw_prim_health_diagnostics(prim: *mut RawPrim, out: *mut bool);
+    fn fbw_xp11_set_ap_pitch_gain_scale(scale: f64);
+    fn fbw_xp11_ap_pitch_gain_at(v_tas_kn: f64) -> f64;
 
     fn fbw_sec_create(unit: i32) -> *mut RawSec;
     fn fbw_sec_destroy(sec: *mut RawSec);
@@ -73,6 +75,19 @@ fn check_layout() {
 
 /// One PRIM (`Prim` in FlyByWireInterface.h:132): general logic, flight
 /// envelope, flight guidance and flight controls.
+/// X-Plane 11: FlyByWire's autopilot pitch gain (pitch error to load factor,
+/// A380PitchNormalLaw's ScheduledGain) times `scale`, for every PRIM.
+pub fn set_ap_pitch_gain_scale(scale: f64) {
+    if scale.is_finite() && scale > 0. {
+        unsafe { fbw_xp11_set_ap_pitch_gain_scale(scale) }
+    }
+}
+
+/// That gain at a true airspeed, in g per degree of pitch error.
+pub fn ap_pitch_gain_at(v_tas_kn: f64) -> f64 {
+    unsafe { fbw_xp11_ap_pitch_gain_at(v_tas_kn) }
+}
+
 pub struct PrimComputer {
     raw: *mut RawPrim,
 }
