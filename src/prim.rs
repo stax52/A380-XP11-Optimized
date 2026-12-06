@@ -3194,10 +3194,15 @@ pub(crate) mod tests {
             println!("{line}");
         }
         // v1.3: fresh IR words, elevator_scale 1.0 (no tuning file), the
-        // autopilot's elevator eased to half.
-        let v13 = PitchCase { name: "v1.3", elevator_power: 1. / 0.7, ap_scale: Some(0.5), ..fixed };
+        // autopilot's elevator eased to the default autopilot_elevator_scale.
+        let v13 = PitchCase {
+            name: "v1.3",
+            elevator_power: 1. / 0.7,
+            ap_scale: Some(crate::xp11_tuning::AUTOPILOT_ELEVATOR_SCALE),
+            ..fixed
+        };
         // Which autopilot elevator strength? Hard conditions, elevator_scale 1.0.
-        for ap in [1.0, 0.6, 0.5, 0.45, 0.4] {
+        for ap in [1.0, 0.5, 0.45] {
             for (label, hz, every, tau) in [
                 ("30 Hz, actuator 0.08", 30., 1, 0.08),
                 ("30 Hz, actuator 0.12", 30., 1, 0.12),
@@ -3216,6 +3221,7 @@ pub(crate) mod tests {
             PitchCase { name: "v1.3: 20 Hz", dt: 0.05, ..v13 },
             PitchCase { name: "v1.3: 25 Hz, actuator 0.08", dt: 0.04, actuator_tau_s: 0.08, ..v13 },
             PitchCase { name: "v1.3: actuator 0.08", actuator_tau_s: 0.08, ..v13 },
+            PitchCase { name: "v1.3: actuator 0.12", actuator_tau_s: 0.12, ..v13 },
             PitchCase { name: "v1.3: 40 Hz, actuator 0.08", dt: 1. / 40., actuator_tau_s: 0.08, ..v13 },
             PitchCase { name: "v1.3: 60 Hz, actuator 0.08", dt: 1. / 60., actuator_tau_s: 0.08, ..v13 },
             PitchCase { name: "v1.3: 90/30 Hz, actuator 0.08", dt: 1. / 90., prim_every: 3, actuator_tau_s: 0.08, ..v13 },

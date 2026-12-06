@@ -3997,7 +3997,7 @@ pub unsafe extern "C" fn XPluginStart(
     let xplm_ref = &raw mut XPLM;
     *xplm_ref = Some(xplm);
     diag::start();
-    log("XP11 compatibility candidate v1.3-ap-pitch-20261206 (PRIMs read this frame's IR attitude, autopilot elevator eased to autopilot_elevator_scale 0.5; v1.2 elevator_scale, v1.1 engine idle and autopilot recorder kept)");
+    log("XP11 compatibility candidate v1.3-ap-pitch-20261206 (PRIMs read this frame's IR attitude, autopilot elevator eased to autopilot_elevator_scale 0.45; v1.2 elevator_scale, v1.1 engine idle and autopilot recorder kept)");
     log(&format!("starting on {} {}, X-Plane at {:?}", std::env::consts::OS, std::env::consts::ARCH, xp::system_path()));
     #[cfg(feature = "js")]
     browser_screens::prepare_chromium();

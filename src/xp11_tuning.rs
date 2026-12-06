@@ -14,7 +14,7 @@
 //! the file.
 //!
 //! `autopilot_elevator_scale` is the elevator strength while an autopilot is
-//! engaged (default 0.5; never above `elevator_scale`), eased in and out over
+//! engaged (default 0.45; never above `elevator_scale`), eased in and out over
 //! about two seconds by [`ElevatorBlend`]. FlyByWire's autopilot turns a pitch
 //! attitude error into a load factor demand with a gain that reaches 0.5 g per
 //! degree at 300 kt true airspeed (A380PitchNormalLaw's ScheduledGain), which
@@ -22,8 +22,9 @@
 //! X-Plane 11 (FlyByWire's actuators, then X-Plane's next flight-model step).
 //! The closed-loop lab (`prim::tests::xp11_autopilot_pitch_closed_loop_cases`,
 //! on the airframe identified from the 5 December flights) needs about half of
-//! X-Plane 11's elevator for the autopilot to stay well damped from 25 to 60 fps
-//! and with the actuator lag doubled; hand flying keeps the full elevator.
+//! X-Plane 11's elevator for the autopilot to stay well damped from 25 to 60 fps;
+//! 0.45 keeps it damped with half as much lag again as the lab's reproduction of
+//! the flight (0.5 only just), and hand flying keeps the full elevator.
 
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -34,11 +35,11 @@ const TEMPLATE: &str = "; A380 X-Plane 11 tuning, read every 2 seconds while X-P
 ; elevator_scale: strength of the elevator in X-Plane 11's flight model.\n\
 ; 1.0 = unchanged. Try 0.8, 0.7 or 0.6 if the autopilot porpoises or pitch feels too sensitive.\n\
 elevator_scale=1.0\n\
-; autopilot_elevator_scale: the elevator strength while the autopilot flies (0.5 = half).\n\
-autopilot_elevator_scale=0.5\n";
+; autopilot_elevator_scale: the elevator strength while the autopilot flies (0.45 = a little under half).\n\
+autopilot_elevator_scale=0.45\n";
 
 /// `autopilot_elevator_scale` when the file does not set it.
-pub const AUTOPILOT_ELEVATOR_SCALE: f64 = 0.5;
+pub const AUTOPILOT_ELEVATOR_SCALE: f64 = 0.45;
 /// How fast [`ElevatorBlend`] moves the elevator strength, per second.
 const BLEND_PER_S: f64 = 0.25;
 
@@ -156,7 +157,7 @@ mod tests {
     }
 
     #[test]
-    fn the_autopilot_elevator_scale_is_read_clamped_and_defaults_to_one_half() {
+    fn the_autopilot_elevator_scale_is_read_clamped_and_defaults_to_0_45() {
         assert_eq!(parse_autopilot_elevator_scale(""), AUTOPILOT_ELEVATOR_SCALE);
         assert_eq!(parse_autopilot_elevator_scale(TEMPLATE), AUTOPILOT_ELEVATOR_SCALE);
         assert_eq!(parse_autopilot_elevator_scale("elevator_scale=0.7"), AUTOPILOT_ELEVATOR_SCALE);
