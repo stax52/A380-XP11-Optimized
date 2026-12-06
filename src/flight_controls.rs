@@ -660,6 +660,9 @@ pub struct FlightControls {
     response: crate::control_response::ControlResponse,
     /// Frame-by-frame recording of each autopilot engagement (diagnostics only).
     ap_response: crate::autopilot_response::AutopilotResponse,
+    /// X-Plane 11's elevator strength, eased towards the autopilot's while one
+    /// is engaged (`xp11_tuning`).
+    elevator_blend: crate::xp11_tuning::ElevatorBlend,
     /// Yoke pitch, roll, heading ratios, running time and frame period for the response recorder.
     response_refs: [Option<DataRef>; 5],
 }
@@ -766,6 +769,7 @@ impl FlightControls {
             separation: crate::separation::SeparationAnims::new(),
             response: Default::default(),
             ap_response: Default::default(),
+            elevator_blend: Default::default(),
             response_refs: [
                 "sim/joystick/yoke_pitch_ratio",
                 "sim/joystick/yoke_roll_ratio",
@@ -883,14 +887,23 @@ impl FlightControls {
         let s = Surfaces::from_fbw_missing(&self.read(vars), &missing);
         let v = self.response_refs.map(|d| d.map_or(0., |d| xplm.get_f(d) as f64));
         self.response.update(xplm, v[3], v[4], [v[0], v[1], v[2]], &s);
+        let ap_engaged = self.ids.ap_engaged.iter().any(|id| vars.read(id) != 0.);
+        // X-Plane 11 only (1.0 on X-Plane 12): the aerodynamic elevator's
+        // strength, not the drawn one's; see `xp11_tuning`.
+        let elevator_scale = self.elevator_blend.update(
+            v[4],
+            crate::xp11_tuning::elevator_scale(),
+            ap_engaged,
+            crate::xp11_tuning::autopilot_elevator_scale(),
+        );
         let ap = crate::autopilot_response::ApFrame {
-            engaged: self.ids.ap_engaged.iter().any(|id| vars.read(id) != 0.),
+            engaged: ap_engaged,
             vertical_mode: vars.read(&self.ids.vertical_mode),
             elevator_order_deg: self.ids.elevator_orders.map(|id| vars.read(&id)),
             elevator_deg: s.elevators_deg,
             ths_deg: s.ths_deg,
             stick_pitch: v[0],
-            elevator_scale: crate::xp11_tuning::elevator_scale(),
+            elevator_scale,
         };
         self.ap_response.update(xplm, v[3], v[4], ap);
         let r = &self.refs;
@@ -934,9 +947,6 @@ impl FlightControls {
             set(drawn, wing, v);
             set(aero, wing, v);
         };
-        // X-Plane 11 only, 1.0 unless the tuning file says otherwise
-        // (`xp11_tuning`): the aerodynamic elevator's strength, not the drawn one.
-        let elevator_scale = crate::xp11_tuning::elevator_scale();
         let set_both_pitch = |drawn: Option<DataRef>, aero: Option<DataRef>, wing: usize, v: f64| {
             set(drawn, wing, v);
             set(aero, wing, -v * elevator_scale);

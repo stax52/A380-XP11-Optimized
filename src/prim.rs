@@ -2899,6 +2899,8 @@ pub(crate) mod tests {
         AltHold,
         /// Manual: a 0.2 pull for 3 s, then hands off.
         StickStep,
+        /// As `VsUp`, then the autopilot disconnected 40 s in.
+        VsThenDisconnect,
     }
 
     #[derive(Clone, Copy, Debug)]
@@ -2926,6 +2928,10 @@ pub(crate) mod tests {
         prim_every: usize,
         /// Multiplies the frame time the computers are told.
         dt_arg_scale: f64,
+        /// `autopilot_elevator_scale`, applied through the plugin's own
+        /// `xp11_tuning::ElevatorBlend` (`elevator_power` x 0.7 is then the
+        /// `elevator_scale`); `None` keeps `elevator_power` throughout.
+        ap_scale: Option<f64>,
     }
 
     #[derive(Clone, Copy, Default, Debug)]
@@ -2951,14 +2957,14 @@ pub(crate) mod tests {
     }
 
     impl PitchPlant {
-        fn step(&mut self, order_te_down_deg: f64, c: &PitchCase) -> PitchSensors {
+        fn step(&mut self, order_te_down_deg: f64, c: &PitchCase, elevator_power: f64) -> PitchSensors {
             let dt = c.dt;
             let target = order_te_down_deg.to_radians();
             let k = if c.actuator_tau_s > 0. { dt / (dt + c.actuator_tau_s) } else { 1. };
             let max_step = 40f64.to_radians() * dt;
             self.delta += ((target - self.delta) * k).clamp(-max_step, max_step);
             let adot = PLANT_ZA * self.alpha + PLANT_ZQ * self.q + PLANT_ZD * self.delta;
-            let qdot = PLANT_MA * self.alpha + PLANT_MQ * self.q + PLANT_MD * c.elevator_power * self.delta;
+            let qdot = PLANT_MA * self.alpha + PLANT_MQ * self.q + PLANT_MD * elevator_power * self.delta;
             self.alpha += adot * dt;
             self.q += qdot * dt;
             self.theta += self.q * dt;
@@ -3044,8 +3050,16 @@ pub(crate) mod tests {
         let order_name = "A32NX_LEFT_INBOARD_ELEV_GREEN_COMMANDED_POSITION";
         let mut order = 0.;
         let mut frame = 0usize;
+        let mut blend = crate::xp11_tuning::ElevatorBlend::default();
         let mut step = |rig: &mut Rig, plant: &mut PitchPlant, order: &mut f64, events: &[Event]| {
-            let s = plant.step(*order, c);
+            let power = match c.ap_scale {
+                Some(ap_scale) => {
+                    let engaged = rig.vars.value("A32NX_AUTOPILOT_ACTIVE") != 0.;
+                    blend.update(c.dt, c.elevator_power * 0.7, engaged, ap_scale) / 0.7
+                }
+                None => c.elevator_power,
+            };
+            let s = plant.step(*order, c, power);
             history.push_back(s);
             while history.len() > c.sensor_delay_frames + 1 {
                 history.pop_front();
@@ -3064,12 +3078,17 @@ pub(crate) mod tests {
             step(&mut rig, &mut plant, &mut order, &[]);
         }
         plant.q += 1f64.to_radians();
-        let engage: Vec<Event> = match c.mode {
+        let engage: Vec<Vec<Event>> = match c.mode {
             PitchMode::Off | PitchMode::StickStep => vec![],
-            PitchMode::VsUp => vec![Event::FcuAltSet(20_000.), Event::FcuVsSet(1_500.), Event::FcuVsPull, Event::FcuAp1Push],
-            PitchMode::AltHold => vec![Event::FcuAltSet(10_000.), Event::FcuAp1Push],
+            PitchMode::VsUp | PitchMode::VsThenDisconnect => vec![
+                vec![Event::FcuAltSet(20_000.), Event::FcuVsSet(1_500.), Event::FcuVsPull, Event::FcuAp1Push],
+                vec![Event::FcuVsPull],
+                vec![Event::FcuVsSet(1_500.)],
+            ],
+            PitchMode::AltHold => vec![vec![Event::FcuAltSet(10_000.), Event::FcuAp1Push], vec![Event::FcuVsPush]],
         };
-        step(&mut rig, &mut plant, &mut order, &engage);
+        let mut engage = engage.into_iter();
+        step(&mut rig, &mut plant, &mut order, &engage.next().unwrap_or_default());
         let mut nz = Vec::new();
         let mut max_order: f64 = 0.;
         let mut last_flags = (f64::NAN, 0u8, 0u8, 0u8, 0u8);
@@ -3078,7 +3097,11 @@ pub(crate) mod tests {
                 let pull = if ((k + 1) as f64 * c.dt) < 3. { 0.2 } else { 0. };
                 rig.readings.inputs = SimReadings::from_xplane_axes(pull, 0., 0.);
             }
-            let s = step(&mut rig, &mut plant, &mut order, &[]);
+            let mut events = engage.next().unwrap_or_default();
+            if c.mode == PitchMode::VsThenDisconnect && k + 1 == frames(40.) {
+                events.push(Event::FcuApDisconnectPush);
+            }
+            let s = step(&mut rig, &mut plant, &mut order, &events);
             nz.push(s.nz_g);
             max_order = max_order.max(order.abs());
             assert!(s.nz_g.is_finite() && order.is_finite());
@@ -3111,7 +3134,9 @@ pub(crate) mod tests {
         };
         let (early, late) = (p2p(10., 20.), p2p(60., 70.));
         let ap_engaged = rig.vars.value("A32NX_AUTOPILOT_ACTIVE") != 0.;
-        let step_note = if c.mode == PitchMode::StickStep {
+        let step_note = if c.mode == PitchMode::VsThenDisconnect {
+            format!(" | after disconnect: nz p-p {:.3} g in 40..50 s", p2p(40., 50.))
+        } else if c.mode == PitchMode::StickStep {
             let w = &nz[..frames(3.)];
             let peak = w.iter().cloned().fold(f64::MIN, f64::max) - 1.;
             let held = w[w.len() - 1] - 1.;
@@ -3156,6 +3181,7 @@ pub(crate) mod tests {
             trace: false,
             prim_every: 1,
             dt_arg_scale: 1.0,
+            ap_scale: None,
         };
         let before = PitchCase { name: "before: V/S 30 Hz, stale IR", sensed: false, ..fixed };
         let info = [
@@ -3167,57 +3193,50 @@ pub(crate) mod tests {
             let (_, _, _, line) = fly_pitch_case(c);
             println!("{line}");
         }
-        // Where does the frame-rate dependence sit? elevator_scale 0.7,
-        // actuator 0.08, with the fix.
-        let base = PitchCase { name: "rate: 30 Hz", actuator_tau_s: 0.08, ..fixed };
-        let rate_cases = [
-            base,
-            PitchCase { name: "rate: 60 Hz", dt: 1. / 60., ..base },
-            PitchCase { name: "rate: 60 Hz plant, PRIM 30 Hz", dt: 1. / 60., prim_every: 2, ..base },
-            PitchCase { name: "rate: 90 Hz plant, PRIM 30 Hz", dt: 1. / 90., prim_every: 3, ..base },
-            PitchCase { name: "rate: 30 Hz, PRIM told dt/2", dt_arg_scale: 0.5, ..base },
-            PitchCase { name: "rate: 30 Hz, PRIM told dt*2", dt_arg_scale: 2.0, ..base },
-            PitchCase { name: "rate: 60 Hz, PRIM told dt*2", dt: 1. / 60., dt_arg_scale: 2.0, ..base },
-            PitchCase { name: "rate: 15 Hz", dt: 1. / 15., ..base },
-        ];
-        for c in &rate_cases {
-            let (_, _, _, line) = fly_pitch_case(c);
-            println!("{line}");
-        }
-        // Margins: elevator_scale x frame rate x actuator lag, with the fix.
-        let names: [&'static str; 5] = ["scale 1.00", "scale 0.85", "scale 0.70", "scale 0.60", "scale 0.50"];
-        for (i, scale) in [1.0, 0.85, 0.7, 0.6, 0.5].iter().enumerate() {
-            let power = scale / 0.7;
-            for (hz, tau) in [(25., 0.08), (30., 0.04), (30., 0.08), (30., 0.12), (45., 0.08), (60., 0.04), (60., 0.08)] {
-                let c = PitchCase { name: names[i], dt: 1. / hz, elevator_power: power, actuator_tau_s: tau, ..fixed };
+        // v1.3: fresh IR words, elevator_scale 1.0 (no tuning file), the
+        // autopilot's elevator eased to half.
+        let v13 = PitchCase { name: "v1.3", elevator_power: 1. / 0.7, ap_scale: Some(0.5), ..fixed };
+        // Which autopilot elevator strength? Hard conditions, elevator_scale 1.0.
+        for ap in [1.0, 0.6, 0.5, 0.45, 0.4] {
+            for (label, hz, every, tau) in [
+                ("30 Hz, actuator 0.08", 30., 1, 0.08),
+                ("30 Hz, actuator 0.12", 30., 1, 0.12),
+                ("45 Hz, actuator 0.08", 45., 1, 0.08),
+                ("60 Hz, actuator 0.08", 60., 1, 0.08),
+                ("90 Hz plant, 30 Hz PRIM, act 0.08", 90., 3, 0.08),
+            ] {
+                let c = PitchCase { name: "sweep", dt: 1. / hz, prim_every: every, actuator_tau_s: tau, ap_scale: Some(ap), ..v13 };
                 let (_, _, _, line) = fly_pitch_case(&c);
-                println!("{line} [{hz} Hz, actuator {tau}]");
-            }
-            for tau in [0.04, 0.08] {
-                let c = PitchCase { name: names[i], elevator_power: power, actuator_tau_s: tau, mode: PitchMode::StickStep, ..fixed };
-                let (_, _, _, line) = fly_pitch_case(&c);
-                println!("{line} [manual stick step, actuator {tau}]");
+                println!("{line} [ap scale {ap}, {label}]");
             }
         }
         let must_hold = [
-            fixed,
-            PitchCase { name: "fixed: altitude hold", mode: PitchMode::AltHold, ..fixed },
-            PitchCase { name: "fixed: 20 Hz", dt: 0.05, ..fixed },
-            PitchCase { name: "fixed: 40 Hz", dt: 1. / 40., ..fixed },
-            PitchCase { name: "fixed: elevator_scale 1.0", elevator_power: 1. / 0.7, ..fixed },
-            PitchCase { name: "fixed: actuator 0.08", actuator_tau_s: 0.08, ..fixed },
-            PitchCase { name: "fixed: manual hands-off", mode: PitchMode::Off, ..fixed },
+            v13,
+            PitchCase { name: "v1.3: altitude hold", mode: PitchMode::AltHold, ..v13 },
+            PitchCase { name: "v1.3: 20 Hz", dt: 0.05, ..v13 },
+            PitchCase { name: "v1.3: 25 Hz, actuator 0.08", dt: 0.04, actuator_tau_s: 0.08, ..v13 },
+            PitchCase { name: "v1.3: actuator 0.08", actuator_tau_s: 0.08, ..v13 },
+            PitchCase { name: "v1.3: 40 Hz, actuator 0.08", dt: 1. / 40., actuator_tau_s: 0.08, ..v13 },
+            PitchCase { name: "v1.3: 60 Hz, actuator 0.08", dt: 1. / 60., actuator_tau_s: 0.08, ..v13 },
+            PitchCase { name: "v1.3: 90/30 Hz, actuator 0.08", dt: 1. / 90., prim_every: 3, actuator_tau_s: 0.08, ..v13 },
+            PitchCase { name: "v1.3: elevator_scale 0.7", elevator_power: 1.0, actuator_tau_s: 0.08, ..v13 },
+            PitchCase { name: "v1.3: disconnect at 40 s", mode: PitchMode::VsThenDisconnect, actuator_tau_s: 0.08, ..v13 },
+            PitchCase { name: "v1.3: manual hands-off", mode: PitchMode::Off, ..v13 },
+            PitchCase { name: "v1.3: trace", trace: true, actuator_tau_s: 0.08, ..v13 },
         ];
+        let stick = PitchCase { name: "v1.3: manual stick step", mode: PitchMode::StickStep, ..v13 };
+        println!("{}", fly_pitch_case(&stick).3);
         let mut failures = Vec::new();
         for c in &must_hold {
             let (early, late, engaged, line) = fly_pitch_case(c);
             println!("{line}");
             let calm = late <= early.max(0.02) && late < 0.05;
-            if (c.mode != PitchMode::Off && !engaged) || !calm {
+            let should_engage = matches!(c.mode, PitchMode::VsUp | PitchMode::AltHold);
+            if (should_engage && !engaged) || !calm {
                 failures.push(line);
             }
         }
-        assert!(failures.is_empty(), "autopilot pitch loop not calm with fresh IR attitude:\n{}", failures.join("\n"));
+        assert!(failures.is_empty(), "v1.3 autopilot pitch loop not calm:\n{}", failures.join("\n"));
     }
 
     /// onward -- this is the regression `b()` (a plain `!= 0` boolean cast)

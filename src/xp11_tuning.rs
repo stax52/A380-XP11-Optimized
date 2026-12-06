@@ -12,6 +12,18 @@
 //! elevator; this scales that answer back for the laws. 1.0 is the unchanged
 //! behaviour and the default; the value is clamped to 0.4..1.2. X-Plane 12 ignores
 //! the file.
+//!
+//! `autopilot_elevator_scale` is the elevator strength while an autopilot is
+//! engaged (default 0.5; never above `elevator_scale`), eased in and out over
+//! about two seconds by [`ElevatorBlend`]. FlyByWire's autopilot turns a pitch
+//! attitude error into a load factor demand with a gain that reaches 0.5 g per
+//! degree at 300 kt true airspeed (A380PitchNormalLaw's ScheduledGain), which
+//! leaves its loop little phase margin against the lag the elevator path has in
+//! X-Plane 11 (FlyByWire's actuators, then X-Plane's next flight-model step).
+//! The closed-loop lab (`prim::tests::xp11_autopilot_pitch_closed_loop_cases`,
+//! on the airframe identified from the 5 December flights) needs about half of
+//! X-Plane 11's elevator for the autopilot to stay well damped from 25 to 60 fps
+//! and with the actuator lag doubled; hand flying keeps the full elevator.
 
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -21,15 +33,28 @@ const RELOAD: Duration = Duration::from_secs(2);
 const TEMPLATE: &str = "; A380 X-Plane 11 tuning, read every 2 seconds while X-Plane runs.\n\
 ; elevator_scale: strength of the elevator in X-Plane 11's flight model.\n\
 ; 1.0 = unchanged. Try 0.8, 0.7 or 0.6 if the autopilot porpoises or pitch feels too sensitive.\n\
-elevator_scale=1.0\n";
+elevator_scale=1.0\n\
+; autopilot_elevator_scale: the elevator strength while the autopilot flies (0.5 = half).\n\
+autopilot_elevator_scale=0.5\n";
+
+/// `autopilot_elevator_scale` when the file does not set it.
+pub const AUTOPILOT_ELEVATOR_SCALE: f64 = 0.5;
+/// How fast [`ElevatorBlend`] moves the elevator strength, per second.
+const BLEND_PER_S: f64 = 0.25;
 
 struct State {
     checked_at: Option<Instant>,
     elevator_scale: f64,
+    autopilot_elevator_scale: f64,
     template_written: bool,
 }
 
-static STATE: Mutex<State> = Mutex::new(State { checked_at: None, elevator_scale: 1.0, template_written: false });
+static STATE: Mutex<State> = Mutex::new(State {
+    checked_at: None,
+    elevator_scale: 1.0,
+    autopilot_elevator_scale: AUTOPILOT_ELEVATOR_SCALE,
+    template_written: false,
+});
 
 /// The `elevator_scale` in `text`, clamped, or 1.0 when absent or unreadable.
 pub fn parse_elevator_scale(text: &str) -> f64 {
@@ -40,12 +65,32 @@ pub fn parse_elevator_scale(text: &str) -> f64 {
         .map_or(1.0, |v| v.clamp(0.4, 1.2))
 }
 
+/// The `autopilot_elevator_scale` in `text`, clamped to 0.3..1.2, or
+/// [`AUTOPILOT_ELEVATOR_SCALE`] when absent or unreadable.
+pub fn parse_autopilot_elevator_scale(text: &str) -> f64 {
+    crate::efb::parse_ini(text)
+        .get("autopilot_elevator_scale")
+        .and_then(|v| v.trim().replace(',', ".").parse::<f64>().ok())
+        .filter(|v| v.is_finite())
+        .map_or(AUTOPILOT_ELEVATOR_SCALE, |v| v.clamp(0.3, 1.2))
+}
+
 /// The elevator scale for this frame: 1.0 on X-Plane 12, else the file's value.
 pub fn elevator_scale() -> f64 {
+    scales().0
+}
+
+/// The elevator scale while an autopilot is engaged: 1.0 on X-Plane 12, else
+/// the file's value or [`AUTOPILOT_ELEVATOR_SCALE`].
+pub fn autopilot_elevator_scale() -> f64 {
+    scales().1
+}
+
+fn scales() -> (f64, f64) {
     if !crate::xp11_shim::is_xp11() {
-        return 1.0;
+        return (1.0, 1.0);
     }
-    let Ok(mut s) = STATE.lock() else { return 1.0 };
+    let Ok(mut s) = STATE.lock() else { return (1.0, 1.0) };
     if s.checked_at.is_none_or(|t| t.elapsed() >= RELOAD) {
         s.checked_at = Some(Instant::now());
         let text = match std::fs::read_to_string(FILE) {
@@ -63,8 +108,34 @@ pub fn elevator_scale() -> f64 {
             crate::log(&format!("xp11 tuning: elevator_scale {:.2} (was {:.2})", v, s.elevator_scale));
             s.elevator_scale = v;
         }
+        let v = parse_autopilot_elevator_scale(&text);
+        if (v - s.autopilot_elevator_scale).abs() > 1e-9 {
+            crate::log(&format!("xp11 tuning: autopilot_elevator_scale {:.2} (was {:.2})", v, s.autopilot_elevator_scale));
+            s.autopilot_elevator_scale = v;
+        }
     }
-    s.elevator_scale
+    (s.elevator_scale, s.autopilot_elevator_scale)
+}
+
+/// The elevator strength handed to X-Plane, moved at [`BLEND_PER_S`] towards
+/// `elevator_scale`, or towards `autopilot_elevator_scale` (if lower) while an
+/// autopilot is engaged, so engaging or disconnecting never steps it.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ElevatorBlend {
+    scale: Option<f64>,
+}
+
+impl ElevatorBlend {
+    pub fn update(&mut self, dt: f64, elevator_scale: f64, ap_engaged: bool, autopilot_elevator_scale: f64) -> f64 {
+        let goal = if ap_engaged { autopilot_elevator_scale.min(elevator_scale) } else { elevator_scale };
+        let step = BLEND_PER_S * if dt.is_finite() { dt.clamp(0., 0.25) } else { 0. };
+        let scale = match self.scale {
+            Some(s) => s + (goal - s).clamp(-step, step),
+            None => goal,
+        };
+        self.scale = Some(scale);
+        scale
+    }
 }
 
 #[cfg(test)]
@@ -81,5 +152,35 @@ mod tests {
         assert_eq!(parse_elevator_scale("elevator_scale=5"), 1.2);
         assert_eq!(parse_elevator_scale("elevator_scale=abc"), 1.0);
         assert_eq!(parse_elevator_scale("; elevator_scale=0.5"), 1.0, "commented out");
+        assert_eq!(parse_elevator_scale("autopilot_elevator_scale=0.6"), 1.0, "not the autopilot's key");
+    }
+
+    #[test]
+    fn the_autopilot_elevator_scale_is_read_clamped_and_defaults_to_one_half() {
+        assert_eq!(parse_autopilot_elevator_scale(""), AUTOPILOT_ELEVATOR_SCALE);
+        assert_eq!(parse_autopilot_elevator_scale(TEMPLATE), AUTOPILOT_ELEVATOR_SCALE);
+        assert_eq!(parse_autopilot_elevator_scale("elevator_scale=0.7"), AUTOPILOT_ELEVATOR_SCALE);
+        assert_eq!(parse_autopilot_elevator_scale("autopilot_elevator_scale = 0,6"), 0.6);
+        assert_eq!(parse_autopilot_elevator_scale("autopilot_elevator_scale=0.1"), 0.3);
+        assert_eq!(parse_autopilot_elevator_scale("autopilot_elevator_scale=9"), 1.2);
+    }
+
+    #[test]
+    fn the_blend_eases_the_elevator_in_and_out_with_the_autopilot() {
+        let mut b = ElevatorBlend::default();
+        assert_eq!(b.update(0.033, 1.0, false, 0.5), 1.0, "starts where it should be");
+        let mut s = 1.0;
+        for _ in 0..30 {
+            s = b.update(0.033, 1.0, true, 0.5);
+        }
+        assert!((s - (1.0 - 30. * 0.033 * BLEND_PER_S)).abs() < 1e-9, "no step on engaging: {s}");
+        for _ in 0..200 {
+            s = b.update(0.033, 1.0, true, 0.5);
+        }
+        assert_eq!(s, 0.5);
+        s = b.update(0.033, 1.0, false, 0.5);
+        assert!(s > 0.5 && s < 0.51, "no step on disconnecting: {s}");
+        assert_eq!(ElevatorBlend::default().update(0.033, 0.4, true, 0.5), 0.4, "never above elevator_scale");
+        assert_eq!(ElevatorBlend::default().update(f64::NAN, 1.0, false, 0.5), 1.0);
     }
 }
