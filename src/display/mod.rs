@@ -218,6 +218,57 @@ struct BridgeScreen {
     uploads: u64,
     upload_bytes: u64,
     reported: (u64, u64),
+    /// GPU sharing this plugin turned off after a failed import, and when to
+    /// try it again ([`GpuRetry`]).
+    gpu_retry: GpuRetry,
+}
+
+/// A failed import of a screen's shared GPU texture is retried rather than
+/// given up for the session.
+///
+/// On 6 December 2026 every screen's first import failed with
+/// GL_OUT_OF_MEMORY (0x505) the moment the panel screens came up, as
+/// X-Plane 11 was still loading the departure's scenery, on the same PC,
+/// driver and X-Plane where every earlier flight imported them all. Giving
+/// up then left the whole flight on copied pixels: 13-18 MB a frame
+/// uploaded on X-Plane's main thread (5-7 ms of every frame, 7.3 -> 12.8 ms
+/// in the plugin, ~30 -> ~21 fps) and XPHFBW reading every frame back from
+/// the GPU. So the copied pixels are only a stopgap: the import is tried
+/// again after [`GpuRetry::delay`], longer after each failure, staggered by
+/// screen so they do not all try in the same frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct GpuRetry {
+    failures: u32,
+    at: Option<std::time::Instant>,
+}
+
+impl GpuRetry {
+    /// Tries before the copied pixels stay for the rest of the session.
+    const MAX_FAILURES: u32 = 12;
+
+    /// How long after the `failures`-th failure to try again: 10 s, 20 s,
+    /// 40 s, then every 80 s; plus `index` half-seconds.
+    fn delay(failures: u32, index: usize) -> std::time::Duration {
+        let base = 10u64 << failures.saturating_sub(1).min(3);
+        std::time::Duration::from_millis(base * 1000 + index as u64 * 500)
+    }
+
+    /// After a failed import: whether to try again, and when.
+    fn failed(&mut self, now: std::time::Instant, index: usize) -> Option<std::time::Instant> {
+        self.failures += 1;
+        self.at = (self.failures < Self::MAX_FAILURES).then(|| now + Self::delay(self.failures, index));
+        self.at
+    }
+
+    /// Whether this plugin's own refusal is due to be lifted now.
+    fn due(&mut self, now: std::time::Instant) -> bool {
+        if self.at.is_some_and(|at| now >= at) {
+            self.at = None;
+            true
+        } else {
+            false
+        }
+    }
 }
 
 /// Screen pixels copied into X-Plane's textures in one X-Plane frame, at
@@ -1234,6 +1285,13 @@ impl Displays {
             && waited >= upload_min_interval(def.id)
             && seen
             && !(dark && bs.last_upload_at.is_some());
+        // Lift this plugin's own refusal when its retry is due: XPHFBW goes
+        // back to painting the shared texture on its next paint, and the
+        // import below is tried again.
+        if header.gpu_refused.load(Ordering::Relaxed) != 0 && bs.gpu_retry.due(now) {
+            log(&format!("{}: trying GPU sharing again (attempt {})", def.id, bs.gpu_retry.failures + 1));
+            header.gpu_refused.store(0, Ordering::Release);
+        }
         let gpu_generation = header.gpu_generation.load(Ordering::Acquire);
         if gpu_generation != 0 && header.gpu_refused.load(Ordering::Relaxed) == 0 {
             let frame = header.frame.load(Ordering::Acquire);
@@ -1241,13 +1299,21 @@ impl Displays {
                 if let Some(Ok(renderer)) = self.renderer.as_mut() {
                     match renderer.bridge_gpu_copy(&mut bs.gpu, &bs.block.gpu_texture_name(gpu_generation), gpu_generation, width, height) {
                         Ok(true) => {
+                            if bs.gpu_retry.failures > 0 {
+                                log(&format!("{}: GPU sharing on again after {} failed import(s)", def.id, bs.gpu_retry.failures));
+                                bs.gpu_retry = GpuRetry::default();
+                            }
                             bs.last_uploaded = frame;
                             bs.last_upload_at = Some(now);
                             bs.uploads += 1;
                         }
                         Ok(false) => {}
                         Err(e) => {
-                            log(&format!("{}: GPU sharing off, back to copied pixels: {e}", def.id));
+                            let retry = match bs.gpu_retry.failed(now, index) {
+                                Some(at) => format!("trying again in {:.0} s", (at - now).as_secs_f64()),
+                                None => format!("{} failures, staying on copied pixels", bs.gpu_retry.failures),
+                            };
+                            log(&format!("{}: GPU sharing off, back to copied pixels ({retry}): {e}", def.id));
                             header.gpu_refused.store(1, Ordering::Release);
                         }
                     }
@@ -2102,7 +2168,7 @@ impl Displays {
                 if block.is_none() {
                     log(&format!("could not create the XPHFBW ScreenBlock for {}", def.id));
                 }
-                block.map(|block| BridgeScreen { block, gpu: gl::BridgeGpu::default(), last_uploaded: 0, underlay: gl::BridgeGpu::default(), underlay_generation: 0, last_upload_at: None, uploads: 0, upload_bytes: 0, reported: (0, 0) })
+                block.map(|block| BridgeScreen { block, gpu: gl::BridgeGpu::default(), last_uploaded: 0, underlay: gl::BridgeGpu::default(), underlay_generation: 0, last_upload_at: None, uploads: 0, upload_bytes: 0, reported: (0, 0), gpu_retry: GpuRetry::default() })
             })
             .collect();
         // S08, per-screen switch-over: which view (if any) governs each

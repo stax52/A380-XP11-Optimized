@@ -1207,3 +1207,28 @@ fn only_the_nds_upload_at_half_rate() {
     assert_eq!(super::upload_min_interval("SCREEN_DU_PFDL"), super::UPLOAD_MIN_INTERVAL);
     assert!(super::upload_min_interval("SCREEN_DU_NDL") < super::UPLOAD_MAX_WAIT, "the over-budget wait still forces a refresh later");
 }
+
+#[test]
+fn gpu_retry_backs_off_staggers_and_gives_up() {
+    use super::GpuRetry;
+    use std::time::{Duration, Instant};
+    let t0 = Instant::now();
+    let mut r = GpuRetry::default();
+    assert!(!r.due(t0), "nothing to retry before a failure");
+    let at = r.failed(t0, 0).expect("retried");
+    assert_eq!(at - t0, Duration::from_secs(10));
+    assert!(!r.due(t0 + Duration::from_secs(9)));
+    assert!(r.due(t0 + Duration::from_secs(10)));
+    assert!(!r.due(t0 + Duration::from_secs(11)), "due once per failure");
+    assert_eq!(r.failed(t0, 0).map(|a| a - t0), Some(Duration::from_secs(20)));
+    assert_eq!(r.failed(t0, 0).map(|a| a - t0), Some(Duration::from_secs(40)));
+    assert_eq!(r.failed(t0, 0).map(|a| a - t0), Some(Duration::from_secs(80)));
+    assert_eq!(r.failed(t0, 0).map(|a| a - t0), Some(Duration::from_secs(80)), "capped");
+    assert_eq!(GpuRetry::delay(1, 4), Duration::from_millis(12_000), "staggered by screen");
+    let mut r = GpuRetry::default();
+    for _ in 1..GpuRetry::MAX_FAILURES {
+        assert!(r.failed(t0, 3).is_some());
+    }
+    assert_eq!(r.failed(t0, 3), None, "copied pixels for good after the last try");
+    assert!(!r.due(t0 + Duration::from_secs(3600)));
+}

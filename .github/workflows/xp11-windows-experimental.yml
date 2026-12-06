@@ -61,7 +61,7 @@ jobs:
         shell: msys2 {0}
         working-directory: a380
         run: |
-          cargo test --locked --target x86_64-pc-windows-gnu --features js,native-displays --lib -- physics::engine::tests::a_long_idle_descent_holds_the_core_at_flybywires_idle physics::engine::governor::tests autopilot_response::tests xp11_tuning::tests control_response::tests
+          cargo test --locked --target x86_64-pc-windows-gnu --features js,native-displays --lib -- physics::engine::tests::a_long_idle_descent_holds_the_core_at_flybywires_idle physics::engine::governor::tests autopilot_response::tests xp11_tuning::tests control_response::tests display::tests::gpu_retry_backs_off_staggers_and_gives_up
       - name: Build v1.0.5 plugin with native display support
         shell: msys2 {0}
         working-directory: a380
@@ -74,9 +74,9 @@ jobs:
           Copy-Item target/x86_64-pc-windows-gnu/release/fbw_a380_systems.dll out/win.xpl
           $hash = (Get-FileHash out/win.xpl -Algorithm SHA256).Hash
           "SHA256: $hash" | Set-Content out/SHA256.txt
-          "Experimental v1.5 XP11 pitch feel candidate: hand flying, the sidestick pitch axis is softened around the centre (pitch_stick_curve 0.5: small inputs half as strong, full deflection unchanged). Keeps v1.4 (autopilot asks at most 0.2 g per degree of pitch error), v1.3 (flight computers see this frame's attitude, autopilot elevator 0.45), v1.2/v1.1/v1.0. Tuning file Output/preferences/fbw_a380x_xp11_tuning.ini: no need to edit it; pitch_stick_curve can be set from 0 (linear) to 0.9. Replace plugins/fbw_a380_systems/64/win.xpl (keep a backup). Log.txt should show: XP11 compatibility candidate v1.5-pitch-feel-20261206. Source commit: $env:GITHUB_SHA. Not yet flown." | Set-Content out/README.txt
+          "Experimental v1.6 XP11 screens candidate: when a cockpit screen cannot be shared on the GPU (on 6 December every screen failed at startup with GL_OUT_OF_MEMORY while X-Plane was loading scenery), the plugin now tries again after 10 s, 20 s, 40 s and then every 80 s instead of copying 13-18 MB of pixels every frame for the rest of the flight. Log.txt shows 'trying GPU sharing again' and 'GPU sharing on again'. Keeps v1.5 (softer hand-flying pitch, pitch_stick_curve 0.5), v1.4 (autopilot pitch gain at most 0.2 g/deg), v1.3, v1.2, v1.1, v1.0. Replace plugins/fbw_a380_systems/64/win.xpl (keep a backup). Log.txt should show: XP11 compatibility candidate v1.6-screens-gpu-retry-20261206. Source commit: $env:GITHUB_SHA. Not yet flown." | Set-Content out/README.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: xp11-v15-pitch-feel-win
+          name: xp11-v16-screens-win
           path: a380/out/*
           if-no-files-found: error
