@@ -3090,8 +3090,8 @@ pub(crate) mod tests {
     /// autopilot engaged (or not), 70 s more. Returns the load factor's
     /// peak-to-peak in 10..20 s and 60..70 s after the kick, and a log line.
     thread_local! {
-        /// The altitude the last `fly_pitch_case` ended at.
-        static LAST_ALT_FT: std::cell::Cell<f64> = const { std::cell::Cell::new(0.) };
+        /// The vertical speed the last `fly_pitch_case` ended at.
+        static LAST_VS_FPM: std::cell::Cell<f64> = const { std::cell::Cell::new(0.) };
     }
 
     fn plant_vs_fpm(plant: &PitchPlant, c: &PitchCase) -> f64 {
@@ -3249,7 +3249,7 @@ pub(crate) mod tests {
             plant.h_ft,
             step_note,
         );
-        LAST_ALT_FT.with(|a| a.set(plant.h_ft));
+        LAST_VS_FPM.with(|v| v.set(plant_vs_fpm(&plant, c)));
         (early, late, ap_engaged, line)
     }
 
@@ -3377,9 +3377,9 @@ pub(crate) mod tests {
             println!("{line}");
             let calm = late <= early.max(0.02) && late < 0.05;
             let should_engage = matches!(c.mode, PitchMode::VsUp | PitchMode::AltHold);
-            // V/S 1500 fpm from 10,000 ft must still be flown (FBW's own
-            // vertical speed acceleration limits take ~25 s to reach it).
-            let climbed = c.mode != PitchMode::VsUp || LAST_ALT_FT.with(|a| a.get()) > 11_000.;
+            // The selected 1500 fpm must still be reached (within 70 s; the
+            // lower gain takes ~45 s at FL230 where FlyByWire's took ~30).
+            let climbed = c.mode != PitchMode::VsUp || LAST_VS_FPM.with(|v| v.get()) > 1_400.;
             if (should_engage && !engaged) || !calm || !climbed {
                 failures.push(line);
             }
