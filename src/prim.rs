@@ -2899,6 +2899,10 @@ pub(crate) mod tests {
         AltHold,
         /// Manual: a 0.2 pull for 3 s, then hands off.
         StickStep,
+        /// Manual: a small push (0.1 of travel before the stick curve) for
+        /// 1.2 s, 20 s in, then hands off: the corrections flown on the
+        /// 6 December approach.
+        StickPulse,
         /// As `VsUp`, then the autopilot disconnected 40 s in.
         VsThenDisconnect,
         /// As `VsUp`, then the V/S knob pushed 40 s in (level off).
@@ -2926,6 +2930,9 @@ pub(crate) mod tests {
         /// Cruise at FL350, M0.85 (CAS 290 kt, EAS ~270 kt, TAS 490 kt): the
         /// least aerodynamic damping.
         const CRUISE: Speed = Speed { cas_kt: 290., tas_kt: 490., mach: 0.85, plant_eas_kt: 270., plant_tas_m_s: 252. };
+        /// The 6 December approach, hand flown at 170 kt (the clean airframe
+        /// carried to that speed; the flaps are not modelled).
+        const APPROACH_170: Speed = Speed { cas_kt: 170., tas_kt: 178., mach: 0.27, plant_eas_kt: 170., plant_tas_m_s: 91.6 };
         /// The 6 December cruise: FL230 at 310-325 kt (TAS 456 kt, ~27 fps),
         /// where v1.3 kept a 2.5 s, 0.42 g peak-to-peak oscillation going.
         const CRUISE_FL230: Speed = Speed { cas_kt: 325., tas_kt: 456., mach: 0.76, plant_eas_kt: 315., plant_tas_m_s: 235. };
@@ -3171,7 +3178,7 @@ pub(crate) mod tests {
         }
         plant.q += 1f64.to_radians();
         let engage: Vec<Vec<Event>> = match c.mode {
-            PitchMode::Off | PitchMode::StickStep => vec![],
+            PitchMode::Off | PitchMode::StickStep | PitchMode::StickPulse => vec![],
             PitchMode::VsUp | PitchMode::VsThenDisconnect | PitchMode::VsThenPush => vec![
                 vec![Event::FcuAltSet(20_000.), Event::FcuVsSet(1_500.), Event::FcuVsPull, Event::FcuAp1Push],
                 vec![Event::FcuVsPull],
@@ -3182,6 +3189,7 @@ pub(crate) mod tests {
         let mut engage = engage.into_iter();
         step(&mut rig, &mut plant, &mut order, &engage.next().unwrap_or_default());
         let mut nz = Vec::new();
+        let mut thetas = Vec::new();
         let mut vs_reached_s: Option<f64> = None;
         let mut max_order: f64 = 0.;
         let mut last_flags = (f64::NAN, 0u8, 0u8, 0u8, 0u8);
@@ -3189,6 +3197,12 @@ pub(crate) mod tests {
             if c.mode == PitchMode::StickStep {
                 let pull = if ((k + 1) as f64 * c.dt) < 3. { 0.2 } else { 0. };
                 rig.readings.inputs = SimReadings::from_xplane_axes(pull, 0., 0.);
+                rig.readings.inputs[0] = crate::xp11_tuning::stick_curve(rig.readings.inputs[0], c.stick_curve);
+            }
+            if c.mode == PitchMode::StickPulse {
+                let t = (k + 1) as f64 * c.dt;
+                let push = if (20. ..21.2).contains(&t) { -0.1 } else { 0. };
+                rig.readings.inputs = SimReadings::from_xplane_axes(push, 0., 0.);
                 rig.readings.inputs[0] = crate::xp11_tuning::stick_curve(rig.readings.inputs[0], c.stick_curve);
             }
             let mut events = engage.next().unwrap_or_default();
@@ -3200,6 +3214,7 @@ pub(crate) mod tests {
             }
             let s = step(&mut rig, &mut plant, &mut order, &events);
             nz.push(s.nz_g);
+            thetas.push(s.pitch_deg);
             if vs_reached_s.is_none() && s.vs_fpm >= 1_400. {
                 vs_reached_s = Some((k + 1) as f64 * c.dt);
             }
@@ -3262,6 +3277,26 @@ pub(crate) mod tests {
             let dip = after.iter().cloned().fold(f64::MAX, f64::min) - 1.;
             let t_peak = w.iter().position(|v| *v - 1. >= peak).unwrap_or(0) as f64 * c.dt;
             format!(" | step: peak +{peak:.3} g at {t_peak:.2} s, +{held:.3} g at 3 s, after release {dip:+.3} g")
+        } else if c.mode == PitchMode::StickPulse {
+            // From the release (21.2 s): how far the pitch keeps going, how
+            // far it then swings back past where it settles, and what is
+            // left of the motion 8-20 s after.
+            let r = frames(21.2);
+            let th = &thetas;
+            let settle = th[r + frames(25.)];
+            let (i_min, th_min) = (r..r + frames(6.)).map(|i| (i, th[i])).fold((r, th[r]), |a, b| if b.1 < a.1 { b } else { a });
+            let th_max = th[i_min..i_min + frames(8.)].iter().cloned().fold(f64::MIN, f64::max);
+            let late = r + frames(8.)..r + frames(20.);
+            let pp = |w: &[f64]| w.iter().cloned().fold(f64::MIN, f64::max) - w.iter().cloned().fold(f64::MAX, f64::min);
+            format!(
+                " | pulse: pitch {:+.2} deg at release, keeps going {:.2} deg for {:.1} s, swings back {:+.2} deg past where it settles; 8-20 s after: pitch p-p {:.3} deg, nz p-p {:.3} g",
+                th[r] - th[frames(20.)],
+                th[r] - th_min,
+                (i_min - r) as f64 * c.dt,
+                th_max - settle,
+                pp(&th[late.clone()]),
+                pp(&nz[late]),
+            )
         } else if c.mode == PitchMode::VsUp {
             vs_reached_s.map_or(" | 1400 fpm never".to_string(), |t| format!(" | 1400 fpm at {t:.1} s"))
         } else {
@@ -3424,6 +3459,28 @@ pub(crate) mod tests {
             PitchCase { name: "v1.7: stick step", mode: PitchMode::StickStep, ..v17 },
             PitchCase { name: "v1.7: FL230 stick step", mode: PitchMode::StickStep, ..v17_fl230 },
             PitchCase { name: "v1.7: trace FL230", trace: true, ..v17_fl230 },
+        ] {
+            println!("{}", fly_pitch_case(&c).3);
+        }
+        // Hand flying: the small corrections of the 6 December approach
+        // ("like a boat": the pitch kept going after the stick was centred,
+        // then swung back and wobbled). As flown (v1.5, the actuator's
+        // square law, no follower) and with v1.7's follower, at the approach
+        // speed and two faster ones; the first-order actuator for reference.
+        let pulse = PitchCase { name: "v1.5 flown: pulse 170 kt", mode: PitchMode::StickPulse, speed: Speed::APPROACH_170, ..sq };
+        for c in [
+            pulse,
+            PitchCase { name: "v1.7: pulse 170 kt", follow_band_deg: crate::xp11_tuning::ELEVATOR_FOLLOW_BAND_DEG, ..pulse },
+            PitchCase { name: "first-order act: pulse 170 kt", actuator_square_k: 0., actuator_tau_s: 0.06, ..pulse },
+            PitchCase { name: "v1.5 flown: pulse lab speed", speed: Speed::LAB, ..pulse },
+            PitchCase { name: "v1.7: pulse lab speed", speed: Speed::LAB, follow_band_deg: crate::xp11_tuning::ELEVATOR_FOLLOW_BAND_DEG, ..pulse },
+            PitchCase { name: "v1.5 flown: pulse climb 280", speed: Speed::CLIMB_280, ..pulse },
+            PitchCase { name: "v1.7: pulse climb 280", speed: Speed::CLIMB_280, follow_band_deg: crate::xp11_tuning::ELEVATOR_FOLLOW_BAND_DEG, ..pulse },
+            PitchCase { name: "v1.5 flown: pulse 170 kt k 10", actuator_square_k: 10., ..pulse },
+            PitchCase { name: "v1.7: pulse 170 kt k 10", actuator_square_k: 10., follow_band_deg: crate::xp11_tuning::ELEVATOR_FOLLOW_BAND_DEG, ..pulse },
+            PitchCase { name: "v1.7: pulse 170 kt curve 0", stick_curve: 0., follow_band_deg: crate::xp11_tuning::ELEVATOR_FOLLOW_BAND_DEG, ..pulse },
+            PitchCase { name: "v1.7: pulse 170 kt trace", trace: true, follow_band_deg: crate::xp11_tuning::ELEVATOR_FOLLOW_BAND_DEG, ..pulse },
+            PitchCase { name: "v1.5 flown: pulse 170 kt trace", trace: true, ..pulse },
         ] {
             println!("{}", fly_pitch_case(&c).3);
         }
