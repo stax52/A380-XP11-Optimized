@@ -1,7 +1,7 @@
 name: XP11 v1.0.5 compatibility plugin
 on:
   push:
-    branches: [xp11/v1.0.5-compatibility, xp11/pitch-trim-fix, xp11/flight-test-2, xp11/flight-test-3, xp11/ap-pitch-lab]
+    branches: [xp11/v1.0.5-compatibility, xp11/pitch-trim-fix, xp11/flight-test-2, xp11/flight-test-3, xp11/ap-pitch-lab, xp11/ap-pitch-v14]
   workflow_dispatch:
 
 permissions:
