@@ -2922,6 +2922,10 @@ pub(crate) mod tests {
         /// Prints a timeline (XP11TRACE) every 0.5 s and at every autopilot
         /// or protection change.
         trace: bool,
+        /// Runs the computers every n-th frame only (holding their orders).
+        prim_every: usize,
+        /// Multiplies the frame time the computers are told.
+        dt_arg_scale: f64,
     }
 
     #[derive(Clone, Copy, Default, Debug)]
@@ -3039,6 +3043,7 @@ pub(crate) mod tests {
         let mut history: std::collections::VecDeque<PitchSensors> = Default::default();
         let order_name = "A32NX_LEFT_INBOARD_ELEV_GREEN_COMMANDED_POSITION";
         let mut order = 0.;
+        let mut frame = 0usize;
         let mut step = |rig: &mut Rig, plant: &mut PitchPlant, order: &mut f64, events: &[Event]| {
             let s = plant.step(*order, c);
             history.push_back(s);
@@ -3047,8 +3052,11 @@ pub(crate) mod tests {
             }
             let seen = *history.front().unwrap();
             feed_pitch(rig, &seen, &s, c.sensed, plant.delta.to_degrees());
-            tick_dt(rig, events, c.dt);
-            *order = rig.vars.value(order_name);
+            frame += 1;
+            if frame % c.prim_every.max(1) == 0 || !events.is_empty() {
+                tick_dt(rig, events, c.dt * c.prim_every.max(1) as f64 * c.dt_arg_scale);
+                *order = rig.vars.value(order_name);
+            }
             s
         };
         let frames = |secs: f64| (secs / c.dt).round() as usize;
@@ -3146,6 +3154,8 @@ pub(crate) mod tests {
             sensed: true,
             mode: PitchMode::VsUp,
             trace: false,
+            prim_every: 1,
+            dt_arg_scale: 1.0,
         };
         let before = PitchCase { name: "before: V/S 30 Hz, stale IR", sensed: false, ..fixed };
         let info = [
@@ -3154,6 +3164,23 @@ pub(crate) mod tests {
             PitchCase { name: "before: elevator_scale 1.0", elevator_power: 1. / 0.7, ..before },
         ];
         for c in &info {
+            let (_, _, _, line) = fly_pitch_case(c);
+            println!("{line}");
+        }
+        // Where does the frame-rate dependence sit? elevator_scale 0.7,
+        // actuator 0.08, with the fix.
+        let base = PitchCase { name: "rate: 30 Hz", actuator_tau_s: 0.08, ..fixed };
+        let rate_cases = [
+            base,
+            PitchCase { name: "rate: 60 Hz", dt: 1. / 60., ..base },
+            PitchCase { name: "rate: 60 Hz plant, PRIM 30 Hz", dt: 1. / 60., prim_every: 2, ..base },
+            PitchCase { name: "rate: 90 Hz plant, PRIM 30 Hz", dt: 1. / 90., prim_every: 3, ..base },
+            PitchCase { name: "rate: 30 Hz, PRIM told dt/2", dt_arg_scale: 0.5, ..base },
+            PitchCase { name: "rate: 30 Hz, PRIM told dt*2", dt_arg_scale: 2.0, ..base },
+            PitchCase { name: "rate: 60 Hz, PRIM told dt*2", dt: 1. / 60., dt_arg_scale: 2.0, ..base },
+            PitchCase { name: "rate: 15 Hz", dt: 1. / 15., ..base },
+        ];
+        for c in &rate_cases {
             let (_, _, _, line) = fly_pitch_case(c);
             println!("{line}");
         }
