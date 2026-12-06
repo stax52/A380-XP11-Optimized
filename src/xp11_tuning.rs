@@ -56,6 +56,19 @@
 //! degrees of the actuator's own position, so small corrections reach the
 //! flight model at once while large movements, rate limits and failures stay
 //! FlyByWire's. 0 hands X-Plane the actuator's position as before.
+//!
+//! `fcu_knob_lower_half_pulls` (default 1) turns the FCU and EFIS baro knobs'
+//! clicks the right way round. In FlyByWire's MSFS cockpit (legacy mouse
+//! mode) and in the ToLiss Airbuses, the upper half of a knob pushes
+//! (managed) and the lower half pulls (selected). The converted cockpit has it
+//! the other way: its click zone sends PULL for the upper half and PUSH for
+//! the lower. On the 6 December flight that turned every pilot action round:
+//! the lower half (meant as pull, selected speed or V/S) pushed, and the upper
+//! half of the ALT knob (meant as push, managed descent) pulled into OP DES.
+//! The cockpit's script is in the aircraft package, so the plugin swaps the
+//! `fbw/event/..._PUSH`/`_PULL` commands of those knobs instead. A hardware
+//! button bound to one of those commands is swapped too; 0 restores the
+//! commands' plain meaning.
 
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -73,7 +86,9 @@ autopilot_pitch_gain_max=0.2\n\
 ; pitch_stick_curve: 0 = linear stick; 0.5 = small pitch inputs half as strong, full deflection unchanged.\n\
 pitch_stick_curve=0.5\n\
 ; elevator_follow_band_deg: small elevator corrections reach X-Plane without the hydraulic lag (0 = off).\n\
-elevator_follow_band_deg=0.5\n";
+elevator_follow_band_deg=0.5\n\
+; fcu_knob_lower_half_pulls: 1 = lower half of an FCU knob pulls (selected), upper half pushes (managed), as ToLiss; 0 = reversed.\n\
+fcu_knob_lower_half_pulls=1\n";
 
 /// `pitch_stick_curve` when the file does not set it.
 pub const PITCH_STICK_CURVE: f64 = 0.5;
@@ -87,6 +102,8 @@ pub const AUTOPILOT_PITCH_GAIN_MAX: f64 = 0.2;
 pub const AUTOPILOT_ELEVATOR_SCALE: f64 = 0.45;
 /// `elevator_follow_band_deg` when the file does not set it.
 pub const ELEVATOR_FOLLOW_BAND_DEG: f64 = 0.5;
+/// `fcu_knob_lower_half_pulls` when the file does not set it.
+pub const FCU_KNOB_LOWER_HALF_PULLS: bool = true;
 /// [`ElevatorFollower`]'s lag behind the order, s: a well-damped elevator
 /// servo's small-signal response.
 pub const ELEVATOR_FOLLOW_TAU_S: f64 = 0.06;
@@ -100,6 +117,7 @@ struct State {
     autopilot_pitch_gain_max: f64,
     pitch_stick_curve: f64,
     elevator_follow_band_deg: f64,
+    fcu_knob_lower_half_pulls: bool,
     template_written: bool,
 }
 
@@ -110,6 +128,7 @@ static STATE: Mutex<State> = Mutex::new(State {
     autopilot_pitch_gain_max: AUTOPILOT_PITCH_GAIN_MAX,
     pitch_stick_curve: PITCH_STICK_CURVE,
     elevator_follow_band_deg: ELEVATOR_FOLLOW_BAND_DEG,
+    fcu_knob_lower_half_pulls: FCU_KNOB_LOWER_HALF_PULLS,
     template_written: false,
 });
 
@@ -160,6 +179,27 @@ pub fn parse_elevator_follow_band_deg(text: &str) -> f64 {
         .and_then(|v| v.trim().replace(',', ".").parse::<f64>().ok())
         .filter(|v| v.is_finite())
         .map_or(ELEVATOR_FOLLOW_BAND_DEG, |v| v.clamp(0., 2.))
+}
+
+/// The `fcu_knob_lower_half_pulls` in `text` (0 or 1), or
+/// [`FCU_KNOB_LOWER_HALF_PULLS`] when absent or unreadable.
+pub fn parse_fcu_knob_lower_half_pulls(text: &str) -> bool {
+    match crate::efb::parse_ini(text).get("fcu_knob_lower_half_pulls").map(|v| v.trim().to_ascii_lowercase()) {
+        Some(v) if ["0", "false", "no", "off"].contains(&v.as_str()) => false,
+        Some(v) if ["1", "true", "yes", "on"].contains(&v.as_str()) => true,
+        _ => FCU_KNOB_LOWER_HALF_PULLS,
+    }
+}
+
+/// Whether the FCU and EFIS baro knobs' PUSH and PULL commands are swapped
+/// (see the module's documentation): the file's value on X-Plane 11, the
+/// default on X-Plane 12 (whose cockpit is converted the same way).
+pub fn fcu_knob_lower_half_pulls() -> bool {
+    if !crate::xp11_shim::is_xp11() {
+        return FCU_KNOB_LOWER_HALF_PULLS;
+    }
+    let _ = scales();
+    STATE.lock().map_or(FCU_KNOB_LOWER_HALF_PULLS, |s| s.fcu_knob_lower_half_pulls)
 }
 
 /// A stick axis (-1..1, after the dead band) through a curve of strength
@@ -246,6 +286,11 @@ fn scales() -> (f64, f64, f64, f64, f64) {
         if (v - s.elevator_follow_band_deg).abs() > 1e-9 {
             crate::log(&format!("xp11 tuning: elevator_follow_band_deg {:.2} (was {:.2})", v, s.elevator_follow_band_deg));
             s.elevator_follow_band_deg = v;
+        }
+        let v = parse_fcu_knob_lower_half_pulls(&text);
+        if v != s.fcu_knob_lower_half_pulls {
+            crate::log(&format!("xp11 tuning: fcu_knob_lower_half_pulls {} (was {})", v as u8, s.fcu_knob_lower_half_pulls as u8));
+            s.fcu_knob_lower_half_pulls = v;
         }
     }
     (s.elevator_scale, s.autopilot_elevator_scale, s.autopilot_pitch_gain_max, s.pitch_stick_curve, s.elevator_follow_band_deg)
@@ -372,6 +417,17 @@ mod tests {
         assert_eq!(parse_elevator_follow_band_deg("elevator_follow_band_deg=0"), 0.);
         assert_eq!(parse_elevator_follow_band_deg("elevator_follow_band_deg=-1"), 0.);
         assert_eq!(parse_elevator_follow_band_deg("elevator_follow_band_deg=9"), 2.);
+    }
+
+    #[test]
+    fn the_fcu_knob_swap_is_read_and_defaults_on() {
+        assert!(parse_fcu_knob_lower_half_pulls(""));
+        assert!(parse_fcu_knob_lower_half_pulls(TEMPLATE));
+        assert!(!parse_fcu_knob_lower_half_pulls("fcu_knob_lower_half_pulls = 0"));
+        assert!(!parse_fcu_knob_lower_half_pulls("fcu_knob_lower_half_pulls=off"));
+        assert!(parse_fcu_knob_lower_half_pulls("fcu_knob_lower_half_pulls=1"));
+        assert!(parse_fcu_knob_lower_half_pulls("fcu_knob_lower_half_pulls=maybe"));
+        assert!(parse_fcu_knob_lower_half_pulls("; fcu_knob_lower_half_pulls=0"), "commented out");
     }
 
     #[test]

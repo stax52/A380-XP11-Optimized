@@ -900,6 +900,24 @@ impl Default for EfisButtons {
     }
 }
 
+/// A push/pull knob's PUSH as its PULL and the other way round; any other
+/// event unchanged.
+pub fn swap_push_pull(event: Event) -> Event {
+    match event {
+        Event::FcuSpdPush => Event::FcuSpdPull,
+        Event::FcuSpdPull => Event::FcuSpdPush,
+        Event::FcuHdgPush => Event::FcuHdgPull,
+        Event::FcuHdgPull => Event::FcuHdgPush,
+        Event::FcuAltPush => Event::FcuAltPull,
+        Event::FcuAltPull => Event::FcuAltPush,
+        Event::FcuVsPush => Event::FcuVsPull,
+        Event::FcuVsPull => Event::FcuVsPush,
+        Event::FcuEfisBaroPush(side) => Event::FcuEfisBaroPull(side),
+        Event::FcuEfisBaroPull(side) => Event::FcuEfisBaroPush(side),
+        other => other,
+    }
+}
+
 unsafe extern "C" fn on_command(_command: CommandRef, phase: std::ffi::c_int, refcon: *mut std::ffi::c_void) -> std::ffi::c_int {
     if let Some(route) = route_command(refcon as usize) {
         if phase == 0 {
@@ -916,9 +934,23 @@ unsafe extern "C" fn on_command(_command: CommandRef, phase: std::ffi::c_int, re
         return 1;
     }
     let Some(&(suffix, _, event)) = COMMANDS.get(refcon as usize) else { return 1 };
+    // The converted cockpit's knobs send PULL for their upper half and PUSH
+    // for their lower half, the reverse of FlyByWire's MSFS cockpit and the
+    // ToLiss Airbuses (`xp11_tuning::fcu_knob_lower_half_pulls`). X-Plane's
+    // own commands (`sim/instruments/barometer_std`) keep their meaning.
+    let swapped = if phase == 0 && !suffix.starts_with("sim/") && crate::xp11_tuning::fcu_knob_lower_half_pulls() {
+        swap_push_pull(event)
+    } else {
+        event
+    };
     if phase == 0 {
-        crate::diag::event("command", suffix);
+        if swapped != event {
+            crate::diag::event("command", &format!("{suffix} (taken as {swapped:?}: lower half pulls)"));
+        } else {
+            crate::diag::event("command", suffix);
+        }
     }
+    let event = swapped;
     // A key event is one press: take the command's begin phase.
     if phase == 0 {
         send_from_panel(event);
@@ -1038,6 +1070,36 @@ impl PriorityTakeoverCommands {
         // A reload should not leave the button latched held.
         PRIORITY_CAPT_HELD.store(false, Ordering::Relaxed);
         PRIORITY_FO_HELD.store(false, Ordering::Relaxed);
+    }
+}
+
+#[cfg(test)]
+mod push_pull_swap_tests {
+    use super::*;
+
+    #[test]
+    fn the_knobs_push_and_pull_swap_and_nothing_else_does() {
+        for (push, pull) in [
+            (Event::FcuSpdPush, Event::FcuSpdPull),
+            (Event::FcuHdgPush, Event::FcuHdgPull),
+            (Event::FcuAltPush, Event::FcuAltPull),
+            (Event::FcuVsPush, Event::FcuVsPull),
+            (Event::FcuEfisBaroPush(0), Event::FcuEfisBaroPull(0)),
+            (Event::FcuEfisBaroPush(1), Event::FcuEfisBaroPull(1)),
+        ] {
+            assert_eq!(swap_push_pull(push), pull);
+            assert_eq!(swap_push_pull(pull), push);
+        }
+        for e in [Event::FcuAp1Push, Event::FcuAthrPush, Event::FcuSpdInc, Event::FcuAltDec, Event::FcuSpdMachTogglePush, Event::FcuTrkFpaTogglePush] {
+            assert_eq!(swap_push_pull(e), e);
+        }
+        // Every PUSH/PULL pair among the commands is covered.
+        for (suffix, _, event) in COMMANDS {
+            let knob = ["SPD", "HDG", "ALT", "VS", "BARO"].iter().any(|k| suffix.contains(&format!("_{k}_PU")));
+            if knob && (suffix.ends_with("_PUSH") || suffix.ends_with("_PULL")) {
+                assert_ne!(swap_push_pull(*event), *event, "{suffix}");
+            }
+        }
     }
 }
 
