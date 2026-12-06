@@ -2926,8 +2926,9 @@ pub(crate) mod tests {
         /// Cruise at FL350, M0.85 (CAS 290 kt, EAS ~270 kt, TAS 490 kt): the
         /// least aerodynamic damping.
         const CRUISE: Speed = Speed { cas_kt: 290., tas_kt: 490., mach: 0.85, plant_eas_kt: 270., plant_tas_m_s: 252. };
-        /// Approach, 3000 ft, 160 kt (TAS 167 kt).
-        const APPROACH: Speed = Speed { cas_kt: 160., tas_kt: 167., mach: 0.25, plant_eas_kt: 160., plant_tas_m_s: 86. };
+        /// The 6 December cruise: FL230 at 310-325 kt (TAS 456 kt, ~27 fps),
+        /// where v1.3 kept a 2.5 s, 0.42 g peak-to-peak oscillation going.
+        const CRUISE_FL230: Speed = Speed { cas_kt: 325., tas_kt: 456., mach: 0.76, plant_eas_kt: 315., plant_tas_m_s: 235. };
         /// Dynamic pressure and true airspeed relative to the identification.
         fn ratios(&self) -> (f64, f64) {
             ((self.plant_eas_kt / 247.).powi(2), self.plant_tas_m_s / PLANT_TAS_M_S)
@@ -3322,16 +3323,24 @@ pub(crate) mod tests {
         // Which fix? Autopilot elevator strength and a ceiling on FlyByWire's
         // autopilot pitch gain, across conditions.
         let conditions = [
-            ("climb 280, 23 Hz, act 0.10", Speed::CLIMB_280, 1. / 23., 1, 0.10),
+            ("FL230 325 kt, 27 Hz, act 0.10", Speed::CRUISE_FL230, 1. / 27., 1, 0.10),
+            ("FL230 325 kt, 108/27 Hz, act 0.10", Speed::CRUISE_FL230, 1. / 108., 4, 0.10),
+            ("FL230 325 kt, 27 Hz, act 0.15", Speed::CRUISE_FL230, 1. / 27., 1, 0.15),
             ("climb 280, 92/23 Hz, act 0.10", Speed::CLIMB_280, 1. / 92., 4, 0.10),
             ("climb 280, 23 Hz, act 0.15", Speed::CLIMB_280, 1. / 23., 1, 0.15),
-            ("cruise, 92/23 Hz, act 0.10", Speed::CRUISE, 1. / 92., 4, 0.10),
-            ("cruise, 23 Hz, act 0.15", Speed::CRUISE, 1. / 23., 1, 0.15),
+            ("FL350 M.85, 108/27 Hz, act 0.10", Speed::CRUISE, 1. / 108., 4, 0.10),
             ("lab 264, 90/30 Hz, act 0.08", Speed::LAB, 1. / 90., 3, 0.08),
-            ("lab 264, 60 Hz, act 0.08", Speed::LAB, 1. / 60., 1, 0.08),
-            ("approach, 92/23 Hz, act 0.10", Speed::APPROACH, 1. / 92., 4, 0.10),
         ];
-        for (ap, max) in [(0.45, f64::INFINITY), (0.45, 0.3), (0.6, 0.3), (1.0, 0.3), (1.0, 0.25)] {
+        for (ap, max) in [
+            (0.45, f64::INFINITY),
+            (0.45, 0.3),
+            (0.45, 0.2),
+            (0.45, 0.15),
+            (0.3, 0.3),
+            (0.3, 0.2),
+            (0.6, 0.2),
+            (1.0, 0.15),
+        ] {
             for (label, speed, dt, every, tau) in conditions {
                 let c = PitchCase {
                     name: "matrix",
@@ -3347,9 +3356,9 @@ pub(crate) mod tests {
             }
         }
         for c in [
-            PitchCase { name: "V/S push, v1.3", mode: PitchMode::VsThenPush, ..v13 },
-            PitchCase { name: "manual hands-off, cruise", mode: PitchMode::Off, speed: Speed::CRUISE, dt: 1. / 92., prim_every: 4, ..flown },
-            PitchCase { name: "manual stick step, cruise", mode: PitchMode::StickStep, speed: Speed::CRUISE, dt: 1. / 92., prim_every: 4, ..flown },
+            PitchCase { name: "trace FL230 v1.3", speed: Speed::CRUISE_FL230, dt: 1. / 108., prim_every: 4, trace: true, ..flown },
+            PitchCase { name: "manual hands-off, FL230", mode: PitchMode::Off, speed: Speed::CRUISE_FL230, dt: 1. / 108., prim_every: 4, ..flown },
+            PitchCase { name: "manual stick step, FL230", mode: PitchMode::StickStep, speed: Speed::CRUISE_FL230, dt: 1. / 108., prim_every: 4, ..flown },
         ] {
             println!("{}", fly_pitch_case(&c).3);
         }

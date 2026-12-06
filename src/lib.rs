@@ -1374,6 +1374,8 @@ struct Plugin {
     engine_commands: engine_commands::EngineCommands,
     /// FlyByWire's FCUs, PRIMs and SECs, compiled from their C++.
     prims: prim::Prims,
+    /// X-Plane 11's ceiling on FlyByWire's autopilot pitch gain (`xp11_tuning`).
+    ap_pitch_gain: xp11_tuning::ApPitchGain,
     /// The start state everything was built with in `Plugin::new`, which
     /// runs while X-Plane is still loading the aircraft -- before it has
     /// placed it or started its engines -- so it always reads a cold,
@@ -2128,6 +2130,7 @@ impl Plugin {
             cockpit_levers,
             engine_commands,
             prims,
+            ap_pitch_gain: Default::default(),
             start_state_built: start_state,
             start_state_confirmed: false,
             start_state_confirmed_before: false,
@@ -2566,6 +2569,7 @@ impl Plugin {
         self.vars.write(&id, priority_capt as u8 as f64);
         let id = self.vars.get("PRIORITY_TAKEOVER:2".to_owned());
         self.vars.write(&id, priority_fo as u8 as f64);
+        self.ap_pitch_gain.update();
         let prim_buses = self.prims.update(&mut self.vars, &readings, &events, delta, self.time);
         if let Some(standby) = self.prims.take_standby_baro() {
             if let Some(d) = xplm.find("sim/cockpit2/gauges/actuators/barometer_setting_in_hg_stby") {

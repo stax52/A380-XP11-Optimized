@@ -36,7 +36,14 @@ const TEMPLATE: &str = "; A380 X-Plane 11 tuning, read every 2 seconds while X-P
 ; 1.0 = unchanged. Try 0.8, 0.7 or 0.6 if the autopilot porpoises or pitch feels too sensitive.\n\
 elevator_scale=1.0\n\
 ; autopilot_elevator_scale: the elevator strength while the autopilot flies (0.45 = a little under half).\n\
-autopilot_elevator_scale=0.45\n";
+autopilot_elevator_scale=0.45\n\
+; autopilot_pitch_gain_max: the most load factor (g) the autopilot asks per degree of pitch error.\n\
+autopilot_pitch_gain_max=0.3\n";
+
+/// `autopilot_pitch_gain_max` when the file does not set it: FlyByWire's
+/// autopilot asks 0.5 g per degree of pitch error from 300 kt true airspeed
+/// (0.3 at 250 kt, 0.2 at 200 kt; A380PitchNormalLaw's ScheduledGain).
+pub const AUTOPILOT_PITCH_GAIN_MAX: f64 = 0.3;
 
 /// `autopilot_elevator_scale` when the file does not set it.
 pub const AUTOPILOT_ELEVATOR_SCALE: f64 = 0.45;
@@ -47,6 +54,7 @@ struct State {
     checked_at: Option<Instant>,
     elevator_scale: f64,
     autopilot_elevator_scale: f64,
+    autopilot_pitch_gain_max: f64,
     template_written: bool,
 }
 
@@ -54,6 +62,7 @@ static STATE: Mutex<State> = Mutex::new(State {
     checked_at: None,
     elevator_scale: 1.0,
     autopilot_elevator_scale: AUTOPILOT_ELEVATOR_SCALE,
+    autopilot_pitch_gain_max: AUTOPILOT_PITCH_GAIN_MAX,
     template_written: false,
 });
 
@@ -76,9 +85,26 @@ pub fn parse_autopilot_elevator_scale(text: &str) -> f64 {
         .map_or(AUTOPILOT_ELEVATOR_SCALE, |v| v.clamp(0.3, 1.2))
 }
 
+/// The `autopilot_pitch_gain_max` in `text` (g per degree), clamped to
+/// 0.1..0.5, or [`AUTOPILOT_PITCH_GAIN_MAX`] when absent or unreadable.
+pub fn parse_autopilot_pitch_gain_max(text: &str) -> f64 {
+    crate::efb::parse_ini(text)
+        .get("autopilot_pitch_gain_max")
+        .and_then(|v| v.trim().replace(',', ".").parse::<f64>().ok())
+        .filter(|v| v.is_finite())
+        .map_or(AUTOPILOT_PITCH_GAIN_MAX, |v| v.clamp(0.1, 0.5))
+}
+
 /// The elevator scale for this frame: 1.0 on X-Plane 12, else the file's value.
 pub fn elevator_scale() -> f64 {
     scales().0
+}
+
+/// The ceiling on FlyByWire's autopilot pitch gain, g per degree:
+/// unlimited on X-Plane 12, else the file's value or
+/// [`AUTOPILOT_PITCH_GAIN_MAX`].
+pub fn autopilot_pitch_gain_max() -> f64 {
+    scales().2
 }
 
 /// The elevator scale while an autopilot is engaged: 1.0 on X-Plane 12, else
@@ -87,11 +113,11 @@ pub fn autopilot_elevator_scale() -> f64 {
     scales().1
 }
 
-fn scales() -> (f64, f64) {
+fn scales() -> (f64, f64, f64) {
     if !crate::xp11_shim::is_xp11() {
-        return (1.0, 1.0);
+        return (1.0, 1.0, f64::INFINITY);
     }
-    let Ok(mut s) = STATE.lock() else { return (1.0, 1.0) };
+    let Ok(mut s) = STATE.lock() else { return (1.0, 1.0, f64::INFINITY) };
     if s.checked_at.is_none_or(|t| t.elapsed() >= RELOAD) {
         s.checked_at = Some(Instant::now());
         let text = match std::fs::read_to_string(FILE) {
@@ -114,8 +140,30 @@ fn scales() -> (f64, f64) {
             crate::log(&format!("xp11 tuning: autopilot_elevator_scale {:.2} (was {:.2})", v, s.autopilot_elevator_scale));
             s.autopilot_elevator_scale = v;
         }
+        let v = parse_autopilot_pitch_gain_max(&text);
+        if (v - s.autopilot_pitch_gain_max).abs() > 1e-9 {
+            crate::log(&format!("xp11 tuning: autopilot_pitch_gain_max {:.2} (was {:.2})", v, s.autopilot_pitch_gain_max));
+            s.autopilot_pitch_gain_max = v;
+        }
     }
-    (s.elevator_scale, s.autopilot_elevator_scale)
+    (s.elevator_scale, s.autopilot_elevator_scale, s.autopilot_pitch_gain_max)
+}
+
+/// Hands [`autopilot_pitch_gain_max`] to the PRIMs when it changes (and once
+/// at the start); FlyByWire's own gain otherwise.
+#[derive(Debug, Default)]
+pub struct ApPitchGain {
+    applied: Option<f64>,
+}
+
+impl ApPitchGain {
+    pub fn update(&mut self) {
+        let max = autopilot_pitch_gain_max();
+        if self.applied != Some(max) {
+            crate::fbw_computers::set_ap_pitch_gain(1.0, max);
+            self.applied = Some(max);
+        }
+    }
 }
 
 /// The elevator strength handed to X-Plane, moved at [`BLEND_PER_S`] towards
@@ -164,6 +212,16 @@ mod tests {
         assert_eq!(parse_autopilot_elevator_scale("autopilot_elevator_scale = 0,6"), 0.6);
         assert_eq!(parse_autopilot_elevator_scale("autopilot_elevator_scale=0.1"), 0.3);
         assert_eq!(parse_autopilot_elevator_scale("autopilot_elevator_scale=9"), 1.2);
+    }
+
+    #[test]
+    fn the_autopilot_pitch_gain_ceiling_is_read_clamped_and_defaults_to_0_3() {
+        assert_eq!(parse_autopilot_pitch_gain_max(""), AUTOPILOT_PITCH_GAIN_MAX);
+        assert_eq!(parse_autopilot_pitch_gain_max(TEMPLATE), AUTOPILOT_PITCH_GAIN_MAX);
+        assert_eq!(parse_autopilot_pitch_gain_max("autopilot_pitch_gain_max = 0,25"), 0.25);
+        assert_eq!(parse_autopilot_pitch_gain_max("autopilot_pitch_gain_max=0.01"), 0.1);
+        assert_eq!(parse_autopilot_pitch_gain_max("autopilot_pitch_gain_max=2"), 0.5);
+        assert_eq!(parse_autopilot_elevator_scale("autopilot_pitch_gain_max=0.2"), AUTOPILOT_ELEVATOR_SCALE);
     }
 
     #[test]
