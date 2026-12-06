@@ -12,8 +12,8 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: xp11-v15-pitch-feel-win
-          run-id: 47684480192
+          name: xp11-v16-screens-win
+          run-id: 47687499190
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: build
       - name: Commit the build to tmp/xp11-pitch-trim-build
@@ -22,13 +22,13 @@ jobs:
           ls -la build
           (cd build && sha256sum win.xpl && cat SHA256.txt)
           cd build
-          zip -9 -q ../xp11-v15-pitch-feel-win.zip win.xpl README.txt SHA256.txt
+          zip -9 -q ../xp11-v16-screens-win.zip win.xpl README.txt SHA256.txt
           cd ..
-          mkdir pub && mv xp11-v15-pitch-feel-win.zip pub/
+          mkdir pub && mv xp11-v16-screens-win.zip pub/
           cd pub
           git init -q -b tmp/xp11-pitch-trim-build
           git config user.name "github-actions"
           git config user.email "github-actions@users.noreply.github.com"
-          git add xp11-v15-pitch-feel-win.zip
-          git commit -q -m "Temporary: XP11 v1.5 pitch feel build from run 47684480192"
+          git add xp11-v16-screens-win.zip
+          git commit -q -m "Temporary: XP11 v1.6 screens build from run 47687499190"
           git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" tmp/xp11-pitch-trim-build
