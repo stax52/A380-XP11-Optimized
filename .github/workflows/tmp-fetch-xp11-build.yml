@@ -12,8 +12,8 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: xp11-v18-fcu-knobs-win
-          run-id: 47713547610
+          name: xp11-v19-memory-report-win
+          run-id: 48422336802
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: build
       - name: Commit the build to tmp/xp11-pitch-trim-build
@@ -22,13 +22,13 @@ jobs:
           ls -la build
           (cd build && sha256sum win.xpl && cat SHA256.txt)
           cd build
-          zip -9 -q ../xp11-v18-fcu-knobs-win.zip win.xpl README.txt SHA256.txt
+          zip -9 -q ../xp11-v19-memory-report-win.zip win.xpl README.txt SHA256.txt
           cd ..
-          mkdir pub && mv xp11-v18-fcu-knobs-win.zip pub/
+          mkdir pub && mv xp11-v19-memory-report-win.zip pub/
           cd pub
           git init -q -b tmp/xp11-pitch-trim-build
           git config user.name "github-actions"
           git config user.email "github-actions@users.noreply.github.com"
-          git add xp11-v18-fcu-knobs-win.zip
-          git commit -q -m "Temporary: XP11 v1.8 FCU knobs build from run 47713547610"
+          git add xp11-v19-memory-report-win.zip
+          git commit -q -m "Temporary: XP11 v1.9 memory report build from run 48422336802"
           git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" tmp/xp11-pitch-trim-build
