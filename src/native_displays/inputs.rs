@@ -189,6 +189,23 @@ impl InputLog {
         self.put_bus(topic, json, false);
     }
 
+    /// "12 bus topics 0.3 MB, 40 generic keys 1.2 MB, 3 fetched 4.0 MB".
+    pub fn stats(&self) -> String {
+        let g = lock(&self.inner);
+        let entries = |m: &HashMap<String, Entry>| m.iter().map(|(k, e)| k.len() + e.raw.len() + e.json.len()).sum::<usize>();
+        let fetched: usize = g.fetched.iter().map(|(k, b)| k.len() + b.body.len()).sum();
+        let mb = |b: usize| b as f64 / 1_048_576.;
+        format!(
+            "{} bus topics {:.1} MB, {} generic keys {:.1} MB, {} fetched {:.1} MB",
+            g.bus.len(),
+            mb(entries(&g.bus)),
+            g.generic.len(),
+            mb(entries(&g.generic)),
+            g.fetched.len(),
+            mb(fetched)
+        )
+    }
+
     pub fn set_bus_string(&self, topic: &str, text: String) {
         self.put_bus(topic, text, true);
     }
@@ -304,6 +321,13 @@ impl InputLog {
 
 static USERS: AtomicUsize = AtomicUsize::new(0);
 static ARMED: AtomicBool = AtomicBool::new(false);
+
+/// The shared change log's size for the memory report: entries and MB of
+/// bus topics, generic keys and fetched files; None while no native screen
+/// uses it.
+pub fn log_stats() -> Option<String> {
+    active().then(|| global_log().stats())
+}
 
 fn global_log() -> &'static InputLog {
     static LOG: OnceLock<InputLog> = OnceLock::new();
@@ -797,6 +821,17 @@ pub fn publisher() -> Option<Publisher> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn the_input_log_reports_its_size() {
+        let log = InputLog::new();
+        log.set_bus("a", "[1,2,3]".to_string());
+        log.set_bus("b", "{}".to_string());
+        log.set_generic("k", "42");
+        log.set_fetched("u", &vec![0u8; 2 << 20]);
+        assert_eq!(log.stats(), "2 bus topics 0.0 MB, 1 generic keys 0.0 MB, 1 fetched 2.0 MB");
+    }
+
     use super::*;
     use std::collections::BTreeMap;
     use std::path::{Path, PathBuf};

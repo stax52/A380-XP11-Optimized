@@ -6,6 +6,80 @@ use std::cell::RefCell;
 use std::time::{Duration, Instant};
 
 const REPORT_EVERY: Duration = Duration::from_secs(10);
+/// How often [`memory_report`] writes its line.
+const MEMORY_EVERY: Duration = Duration::from_secs(60);
+
+/// Chromium renderer processes by pid: their `--renderer-client-id`, which
+/// Chromium hands out in the order the views were created (the screen host
+/// log lists that order), filled in by `diag::chromium_process_times`.
+static RENDERERS: std::sync::Mutex<Vec<(u32, String)>> = std::sync::Mutex::new(Vec::new());
+
+/// Notes a renderer process's command line, once per pid.
+pub(crate) fn note_renderer(pid: u32, command_line: &str) {
+    let mut map = RENDERERS.lock().unwrap_or_else(|e| e.into_inner());
+    if map.iter().any(|(p, _)| *p == pid) {
+        return;
+    }
+    let id = command_line.split_whitespace().find_map(|a| a.trim_matches('"').strip_prefix("--renderer-client-id=")).unwrap_or("?");
+    map.push((pid, format!("renderer #{id}")));
+}
+
+fn renderer_label(pid: u32) -> String {
+    RENDERERS.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(p, _)| *p == pid).map_or_else(|| format!("pid {pid}"), |(_, l)| l.clone())
+}
+
+/// The three renderer processes that used the most CPU since the last
+/// report, with their private memory: "renderer #12 85% 420 MB, ...". A
+/// renderer stuck near 100% while its screen paints slowly is a page whose
+/// own script cannot keep up; low CPU there points at the GPU process.
+fn busiest_renderers(before: &[(u32, String, u64)], now: &[(u32, String, u64)], wall_s: f64, label: impl Fn(u32) -> String, private_mb: impl Fn(u32) -> Option<u64>) -> String {
+    let mut used: Vec<(u32, u64)> = now
+        .iter()
+        .filter(|(_, kind, _)| kind == "renderer")
+        .map(|(pid, _, cpu)| (*pid, cpu.saturating_sub(before.iter().find(|b| b.0 == *pid).map_or(*cpu, |b| b.2))))
+        .collect();
+    used.sort_by(|a, b| b.1.cmp(&a.1));
+    used.iter()
+        .take(3)
+        .map(|(pid, cpu)| {
+            let mem = private_mb(*pid).map_or(String::new(), |mb| format!(" {mb} MB"));
+            format!("{} {:.0}%{mem}", label(*pid), *cpu as f64 / 1e7 / wall_s * 100.)
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+thread_local! {
+    static MEMORY_AT: RefCell<Option<Instant>> = const { RefCell::new(None) };
+}
+
+/// Once a minute: X-Plane's private memory and the part in its process heap
+/// (this plugin's and the C++ screens' allocations), and the native screens'
+/// shared change log, so a long flight's log shows what grows.
+fn memory_report() {
+    let due = MEMORY_AT.with(|m| {
+        let mut m = m.borrow_mut();
+        let due = m.map_or(true, |t| t.elapsed() >= MEMORY_EVERY);
+        if due {
+            *m = Some(Instant::now());
+        }
+        due
+    });
+    if !due {
+        return;
+    }
+    let started = Instant::now();
+    let mut parts = Vec::new();
+    if let Some((private, heap_committed, heap_allocated)) = crate::diag::process_memory_split() {
+        parts.push(format!("X-Plane private {private} MB, process heap {heap_committed} MB committed ({heap_allocated} MB in use)"));
+    }
+    if let Some(log) = crate::native_displays::inputs::log_stats() {
+        parts.push(format!("native screens' input log {log}"));
+    }
+    if !parts.is_empty() {
+        crate::log(&format!("memory: {} ({:.1} ms)", parts.join("; "), started.elapsed().as_secs_f64() * 1000.));
+    }
+}
 
 /// Screen pixels copied into X-Plane's textures since the last report.
 pub static UPLOADED_BYTES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -103,6 +177,10 @@ fn sim_report() -> String {
                 if !split.is_empty() {
                     out.push_str(&format!(" (XPHFBW by process: {split})"));
                 }
+                let busiest = busiest_renderers(&s.chromium, &chromium, wall, renderer_label, crate::diag::process_private_mb);
+                if !busiest.is_empty() {
+                    out.push_str(&format!(" (busiest renderers: {busiest})"));
+                }
             }
             s.cpu = Some((now, cpu));
             s.chromium = chromium;
@@ -168,6 +246,7 @@ pub fn lap(label: &'static str) {
 
 /// Ends the frame's last section; reports now and then.
 pub fn end_frame() {
+    memory_report();
     LAPS.with(|l| {
         let mut l = l.borrow_mut();
         if let Some((start, previous)) = l.last.take() {
@@ -206,6 +285,24 @@ pub fn time<R>(label: &'static str, f: impl FnOnce() -> R) -> R {
 
 #[cfg(test)]
 mod chromium_split_tests {
+
+    #[test]
+    fn renderers_are_named_by_client_id_and_ranked_by_cpu() {
+        note_renderer(4242, "XPHFBW.exe --type=renderer --lang=en-US --renderer-client-id=9 --time-ticks-at-unix-epoch=-1");
+        note_renderer(4343, "\"XPHFBW.exe\" \"--type=renderer\" \"--renderer-client-id=10\"");
+        note_renderer(4242, "--renderer-client-id=99");
+        note_renderer(4444, "XPHFBW.exe --type=renderer");
+        assert_eq!(renderer_label(4242), "renderer #9", "first command line kept");
+        assert_eq!(renderer_label(4343), "renderer #10");
+        assert_eq!(renderer_label(4444), "renderer #?");
+        assert_eq!(renderer_label(1), "pid 1");
+        let r = |pid: u32, cpu: u64| (pid, "renderer".to_string(), cpu);
+        let before = vec![r(1, 0), r(2, 0), r(3, 0), r(4, 0), (5, "gpu-process".to_string(), 0)];
+        let now = vec![r(1, 10_000_000), r(2, 50_000_000), r(3, 20_000_000), r(4, 0), (5, "gpu-process".to_string(), 90_000_000), r(6, 99_000_000)];
+        let line = busiest_renderers(&before, &now, 1.0, |p| format!("p{p}"), |p| (p == 2).then_some(420));
+        assert_eq!(line, "p2 500% 420 MB, p3 200%, p1 100%");
+    }
+
     use super::chromium_split;
 
     #[test]

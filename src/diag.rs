@@ -507,6 +507,78 @@ pub(crate) fn process_stats(names: &[&str]) -> Vec<(String, u32, u64, u64, u64)>
     totals
 }
 
+/// One process's private memory (what Task Manager calls commit), MB.
+#[cfg(windows)]
+pub(crate) fn process_private_mb(pid: u32) -> Option<u64> {
+    unsafe {
+        let h = OpenProcess(0x1000, 0, pid);
+        if h.is_null() {
+            return None;
+        }
+        let mut m = MemoryCounters { cb: std::mem::size_of::<MemoryCounters>() as u32, ..Default::default() };
+        let ok = K32GetProcessMemoryInfo(h, &mut m, m.cb) != 0;
+        CloseHandle(h);
+        ok.then(|| m.pagefile as u64 >> 20)
+    }
+}
+
+#[cfg(not(windows))]
+pub(crate) fn process_private_mb(_pid: u32) -> Option<u64> {
+    None
+}
+
+#[cfg(windows)]
+#[repr(C)]
+struct HeapSummaryInfo {
+    cb: u32,
+    allocated: usize,
+    committed: usize,
+    reserved: usize,
+    max_reserve: usize,
+}
+
+#[cfg(windows)]
+#[link(name = "kernel32")]
+extern "system" {
+    fn GetProcessHeap() -> *mut c_void;
+    fn GetCurrentProcess() -> *mut c_void;
+    fn GetModuleHandleW(name: *const u16) -> *mut c_void;
+    fn GetProcAddress(module: *mut c_void, name: *const u8) -> *mut c_void;
+}
+
+/// X-Plane's private memory and how much of it the process heap holds, MB:
+/// that heap is where this plugin's Rust code and the C++ screens library
+/// (through the C runtime) allocate, so the two growing together points at
+/// them, the private memory growing alone at X-Plane, scenery or the
+/// graphics driver. `HeapSummary` is looked up at run time (no hard import)
+/// and only on the default heap, which is always serialized.
+#[cfg(windows)]
+pub(crate) fn process_memory_split() -> Option<(u64, u64, u64)> {
+    type HeapSummaryFn = unsafe extern "system" fn(*mut c_void, u32, *mut HeapSummaryInfo) -> i32;
+    unsafe {
+        let mut m = MemoryCounters { cb: std::mem::size_of::<MemoryCounters>() as u32, ..Default::default() };
+        if K32GetProcessMemoryInfo(GetCurrentProcess(), &mut m, m.cb) == 0 {
+            return None;
+        }
+        let name: Vec<u16> = "kernel32.dll\0".encode_utf16().collect();
+        let module = GetModuleHandleW(name.as_ptr());
+        let f = if module.is_null() { std::ptr::null_mut() } else { GetProcAddress(module, b"HeapSummary\0".as_ptr()) };
+        let (committed, allocated) = if f.is_null() {
+            (0, 0)
+        } else {
+            let f: HeapSummaryFn = std::mem::transmute(f);
+            let mut s = HeapSummaryInfo { cb: std::mem::size_of::<HeapSummaryInfo>() as u32, allocated: 0, committed: 0, reserved: 0, max_reserve: 0 };
+            if f(GetProcessHeap(), 0, &mut s) != 0 { (s.committed as u64 >> 20, s.allocated as u64 >> 20) } else { (0, 0) }
+        };
+        Some((m.pagefile as u64 >> 20, committed, allocated))
+    }
+}
+
+#[cfg(not(windows))]
+pub(crate) fn process_memory_split() -> Option<(u64, u64, u64)> {
+    None
+}
+
 #[cfg(windows)]
 #[link(name = "ntdll")]
 extern "system" {
@@ -545,7 +617,16 @@ pub(crate) fn chromium_process_times(exe: &str) -> Vec<(u32, String, u64)> {
                     let kind = if NtQueryInformationProcess(h, 60, buf.as_mut_ptr() as *mut c_void, (buf.len() * 8) as u32, &mut ret) >= 0 {
                         let bytes = *(buf.as_ptr() as *const u16) as usize;
                         let text = *(buf.as_ptr().add(1) as *const *const u16);
-                        if text.is_null() { "main".to_string() } else { chromium_kind(&String::from_utf16_lossy(std::slice::from_raw_parts(text, bytes / 2))) }
+                        if text.is_null() {
+                            "main".to_string()
+                        } else {
+                            let line = String::from_utf16_lossy(std::slice::from_raw_parts(text, bytes / 2));
+                            let kind = chromium_kind(&line);
+                            if kind == "renderer" {
+                                crate::perf::note_renderer(entry.pid, &line);
+                            }
+                            kind
+                        }
                     } else {
                         "unknown".to_string()
                     };
