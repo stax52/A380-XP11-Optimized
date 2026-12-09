@@ -303,7 +303,7 @@ mod chromium_split_tests {
         assert_eq!(line, "p2 500% 420 MB, p3 200%, p1 100%");
     }
 
-    use super::chromium_split;
+    use super::{busiest_renderers, chromium_split, note_renderer, renderer_label};
 
     #[test]
     fn processes_are_summed_by_type_busiest_first_and_a_new_process_counts_from_zero() {
