@@ -4004,7 +4004,7 @@ pub unsafe extern "C" fn XPluginStart(
     let xplm_ref = &raw mut XPLM;
     *xplm_ref = Some(xplm);
     diag::start();
-    log("XP11 compatibility candidate v1.9-memory-report-20261210 (a memory line every minute and the busiest screen renderer processes, for the long-flight memory growth and the ND slowdown; v1.8 FCU knobs: lower half pulls, upper half pushes, as ToLiss and FlyByWire in MSFS, fcu_knob_lower_half_pulls 1; v1.7 small elevator corrections reach X-Plane without the hydraulic square-law lag, elevator_follow_band_deg 0.5; wide CLB/FLX/TOGA detents on a plain throttle; v1.6 screens retry GPU sharing after a failed import; v1.5 pitch_stick_curve 0.5; v1.4 autopilot pitch gain held to 0.2 g/deg; v1.3 fresh IR attitude and autopilot elevator 0.45; v1.2 elevator_scale, v1.1 engine idle and autopilot recorder kept)");
+    log("XP11 compatibility candidate v1.10-no-memory-freeze-20261212 (v1.9's minute memory line no longer walks the process heap, which froze X-Plane 0.35-1 s every minute; v1.9 busiest screen renderer processes; v1.8 FCU knobs: lower half pulls, upper half pushes, as ToLiss and FlyByWire in MSFS, fcu_knob_lower_half_pulls 1; v1.7 small elevator corrections reach X-Plane without the hydraulic square-law lag, elevator_follow_band_deg 0.5; wide CLB/FLX/TOGA detents on a plain throttle; v1.6 screens retry GPU sharing after a failed import; v1.5 pitch_stick_curve 0.5; v1.4 autopilot pitch gain held to 0.2 g/deg; v1.3 fresh IR attitude and autopilot elevator 0.45; v1.2 elevator_scale, v1.1 engine idle and autopilot recorder kept)");
     log(&format!("starting on {} {}, X-Plane at {:?}", std::env::consts::OS, std::env::consts::ARCH, xp::system_path()));
     #[cfg(feature = "js")]
     browser_screens::prepare_chromium();

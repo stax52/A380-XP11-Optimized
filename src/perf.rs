@@ -53,9 +53,9 @@ thread_local! {
     static MEMORY_AT: RefCell<Option<Instant>> = const { RefCell::new(None) };
 }
 
-/// Once a minute: X-Plane's private memory and the part in its process heap
-/// (this plugin's and the C++ screens' allocations), and the native screens'
-/// shared change log, so a long flight's log shows what grows.
+/// Once a minute: X-Plane's private memory and the native screens' shared
+/// change log, so a long flight's log shows what grows. Both are cheap reads
+/// (the line logs its own cost); nothing here may walk a heap.
 fn memory_report() {
     let due = MEMORY_AT.with(|m| {
         let mut m = m.borrow_mut();
@@ -70,8 +70,8 @@ fn memory_report() {
     }
     let started = Instant::now();
     let mut parts = Vec::new();
-    if let Some((private, heap_committed, heap_allocated)) = crate::diag::process_memory_split() {
-        parts.push(format!("X-Plane private {private} MB, process heap {heap_committed} MB committed ({heap_allocated} MB in use)"));
+    if let Some(private) = crate::diag::own_private_mb() {
+        parts.push(format!("X-Plane private {private} MB"));
     }
     if let Some(log) = crate::native_displays::inputs::log_stats() {
         parts.push(format!("native screens' input log {log}"));
