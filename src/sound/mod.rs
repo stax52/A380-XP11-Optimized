@@ -70,6 +70,7 @@
 //! correctly needs more of Wwise's runtime state than this reader keeps.
 
 pub mod anim_triggers;
+pub mod fallback_clicks;
 pub mod rtpc;
 pub mod triggers;
 pub mod voice_pack;
@@ -120,6 +121,157 @@ pub fn play_instrument_sound(name: &str) {
     }
     if let Ok(mut queue) = INSTRUMENT_QUEUE.lock() {
         queue.push(name.to_owned());
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Clicks asked for by commands (see the `fallback_clicks` module doc).
+
+/// `(event, what asked)` for the next tick's [`Sound::evaluate_animation_triggers`],
+/// which plays them exactly as a `sound_triggers.txt` click.
+static COMMAND_CLICKS: Mutex<Vec<(&'static str, String)>> = Mutex::new(Vec::new());
+/// When each FCU knob last clicked for a detent.
+static KNOB_CLICKED: Mutex<Vec<(fallback_clicks::FcuKnob, Instant)>> = Mutex::new(Vec::new());
+
+fn queue_click(event: &'static str, source: String) {
+    if let Ok(mut q) = COMMAND_CLICKS.lock() {
+        if q.len() < 32 {
+            q.push((event, source));
+        }
+    }
+}
+
+/// One FCU knob detent, push or pull. Thread-safe, never touches XPLM.
+pub fn fcu_click(knob: fallback_clicks::FcuKnob, action: fallback_clicks::FcuAction) {
+    if action == fallback_clicks::FcuAction::Turn {
+        let now = Instant::now();
+        let Ok(mut last) = KNOB_CLICKED.lock() else { return };
+        if let Some(i) = last.iter().position(|(k, _)| *k == knob) {
+            if now.duration_since(last[i].1).as_secs_f64() < fallback_clicks::KNOB_CLICK_GAP_S {
+                return;
+            }
+            last[i].1 = now;
+        } else {
+            last.push((knob, now));
+        }
+    }
+    queue_click(fallback_clicks::fcu_event(action), format!("FCU {knob:?} {action:?}"));
+}
+
+/// The cockpit commands no trigger covers, with their click, by handler refcon.
+static COMMAND_FALLBACKS: std::sync::OnceLock<Vec<(String, &'static str, Option<&'static str>)>> = std::sync::OnceLock::new();
+
+unsafe extern "C" fn command_click(_command: crate::xp::CommandRef, phase: std::ffi::c_int, refcon: *mut std::ffi::c_void) -> std::ffi::c_int {
+    if let Some((name, press, release)) = COMMAND_FALLBACKS.get().and_then(|v| v.get(refcon as usize)) {
+        let press: &'static str = press;
+        let release: Option<&'static str> = *release;
+        match (phase, release) {
+            (0, _) => queue_click(press, name.clone()),
+            (2, Some(release)) => queue_click(release, name.clone()),
+            _ => {}
+        }
+    }
+    1
+}
+
+/// The clicks `sound_triggers.txt` leaves out: the behaviour XML's own
+/// switches no trigger covers (watched with [`fallback_clicks::Settle`]) and,
+/// once the cockpit's commands exist, every other uncovered cockpit command.
+struct ExtraClicks {
+    watched: Vec<(String, &'static str, &'static str)>,
+    refs: ClickDatarefs,
+    states: Vec<fallback_clicks::Settle>,
+    /// Trigger datarefs plus every behaviour XML switch: what a command needs no default for.
+    covered: HashSet<String>,
+    started: Instant,
+    attempts: u32,
+    /// The FCU knobs' rotation animations and where each last was.
+    knob_refs: ClickDatarefs,
+    knob_last: Vec<Option<f64>>,
+}
+
+impl Default for ExtraClicks {
+    fn default() -> Self {
+        Self::new(&[])
+    }
+}
+
+impl ExtraClicks {
+    fn new(triggers: &[AnimTrigger]) -> Self {
+        let mut covered: HashSet<String> = triggers.iter().map(|t| t.dataref.clone()).collect();
+        let watched = fallback_clicks::uncovered(|d| covered.contains(d));
+        covered.extend(fallback_clicks::XML_CLICKS.iter().map(|(a, _, _)| format!("fbw/cockpit/{a}")));
+        let refs = ClickDatarefs::named(watched.iter().map(|(d, _, _)| d.clone()).collect());
+        let states = vec![fallback_clicks::Settle::default(); watched.len()];
+        if !watched.is_empty() {
+            crate::log(&format!(
+                "sound: {} cockpit switches click without a sound_triggers.txt entry ({})",
+                watched.len(),
+                watched.iter().map(|(d, _, _)| d.trim_start_matches("fbw/cockpit/")).collect::<Vec<_>>().join(", ")
+            ));
+        }
+        let knob_refs = ClickDatarefs::named(fallback_clicks::FCU_ROTATIONS.iter().map(|(d, _)| d.to_string()).collect());
+        let knob_last = vec![None; fallback_clicks::FCU_ROTATIONS.len()];
+        Self { watched, refs, states, covered, started: Instant::now(), attempts: 0, knob_refs, knob_last }
+    }
+
+    /// The watched switches that came to rest this tick, as `(event, dataref)`.
+    fn step(&mut self, vars: &mut Vars, fired: &mut Vec<(String, String)>) {
+        self.knob_refs.read(vars);
+        for (i, (_, knob)) in fallback_clicks::FCU_ROTATIONS.iter().enumerate() {
+            let Some(value) = self.knob_refs.value(i) else { continue };
+            if self.knob_last[i].is_some_and(|last| (last - value).abs() > 1e-4) {
+                fcu_click(*knob, fallback_clicks::FcuAction::Turn);
+            }
+            self.knob_last[i] = Some(value);
+        }
+        if self.watched.is_empty() {
+            return;
+        }
+        self.refs.read(vars);
+        for i in 0..self.watched.len() {
+            let Some(value) = self.refs.value(i) else { continue };
+            if let Some(rising) = self.states[i].step(value) {
+                let (dataref, up, down) = &self.watched[i];
+                fired.push(((if rising { *up } else { *down }).to_string(), dataref.clone()));
+            }
+        }
+    }
+
+    /// Hooks a click onto every cockpit command no trigger covers, once the
+    /// cockpit script has made them (tried 20 s and 90 s in, as the
+    /// diagnostics' own command watcher).
+    fn register(&mut self, xplm: &crate::xp::Xplm) {
+        let elapsed = self.started.elapsed().as_secs_f64();
+        let due = match self.attempts {
+            0 => elapsed > 20.,
+            1 => elapsed > 90.,
+            _ => false,
+        };
+        if !due || COMMAND_FALLBACKS.get().is_some() {
+            return;
+        }
+        self.attempts += 1;
+        let Some(lua) = crate::diag::aircraft_dir().map(|d| d.join("plugins/sasl/data/modules/main.lua")).and_then(|p| std::fs::read_to_string(p).ok()) else { return };
+        let mut list = Vec::new();
+        let mut commands = Vec::new();
+        for name in crate::diag::cockpit_commands(&lua) {
+            if self.covered.contains(fallback_clicks::control_of(&name)) {
+                continue;
+            }
+            let Some((press, release)) = fallback_clicks::default_event(&name) else { continue };
+            let Some(command) = crate::xp::find_command(&name) else { continue };
+            list.push((name, press, release));
+            commands.push(command);
+        }
+        let n = list.len();
+        if COMMAND_FALLBACKS.set(list).is_err() {
+            return;
+        }
+        for (i, command) in commands.into_iter().enumerate() {
+            xplm.register_command_handler(command, command_click, i as *mut std::ffi::c_void);
+        }
+        crate::log(&format!("sound: {n} cockpit commands with no click of their own now click by their kind"));
     }
 }
 
@@ -186,7 +338,7 @@ fn click_fallback(name: &str) -> Option<&'static str> {
         Some("turnknob")
     } else if n.contains("switch") {
         Some("lswitch")
-    } else if n.contains("lever") || n.ends_with("lock_on") || n.ends_with("lock_off") {
+    } else if n.contains("lever") || n.contains("detent") || n.ends_with("lock_on") || n.ends_with("lock_off") {
         Some("pulloutknob")
     } else {
         None
@@ -563,6 +715,7 @@ pub struct Sound {
     anim_triggers: Vec<AnimTrigger>,
     anim_trigger_states: anim_triggers::States,
     click_datarefs: ClickDatarefs,
+    extra_clicks: ExtraClicks,
     /// Every event fired since `fired_since`, with what fired it, logged in
     /// one line every 10 s: a sound that keeps repeating (a trigger variable
     /// chattering across its bound) names itself with a count.
@@ -607,8 +760,9 @@ impl Sound {
         crate::log(&format!("sound: {} cockpit click/switch sound triggers (sound_triggers.txt)", anim_triggers.len()));
         let anim_trigger_states = anim_triggers::fresh_states(&anim_triggers);
         let click_datarefs = ClickDatarefs::new(&anim_triggers);
+        let extra_clicks = ExtraClicks::new(&anim_triggers);
         let sound_nodes = load_sound_nodes();
-        let mut sound = Self { load_rx, state: None, pending: Vec::new(), rng_state: seed | 1, logged_no_audio: false, anim_triggers, anim_trigger_states, click_datarefs, fired: std::collections::BTreeMap::new(), fired_since: None, view: ViewMix::default(), handoffs: Vec::new(), voices: Vec::new(), inputs: None, pending_stops: HashMap::new(), last_voice_tick: None, door_ids: Vec::new(), xp_muted: Vec::new(), xplm: None, sound_nodes: HashMap::new(), pose_refs: None, plans: HashMap::new(), stats_since: None, stats_frames: 0, voice_pack: voice_pack::VoicePack::default() };
+        let mut sound = Self { load_rx, state: None, pending: Vec::new(), rng_state: seed | 1, logged_no_audio: false, anim_triggers, anim_trigger_states, click_datarefs, extra_clicks, fired: std::collections::BTreeMap::new(), fired_since: None, view: ViewMix::default(), handoffs: Vec::new(), voices: Vec::new(), inputs: None, pending_stops: HashMap::new(), last_voice_tick: None, door_ids: Vec::new(), xp_muted: Vec::new(), xplm: None, sound_nodes: HashMap::new(), pose_refs: None, plans: HashMap::new(), stats_since: None, stats_frames: 0, voice_pack: voice_pack::VoicePack::default() };
         sound.sound_nodes = sound_nodes;
         if let Some(dir) = crate::sound_pack::plugin_dir().map(|d| d.join("sound").join("voices")) {
             sound.voice_pack = voice_pack::VoicePack::load(&dir);
@@ -926,7 +1080,12 @@ impl Sound {
                 actions.push((i, action, state.sound_xml.triggers[i].event.clone(), state.sound_xml.triggers[i].outside));
             }
         }
+        let mut once = HashSet::new();
         for (i, action, event, outside) in actions {
+            // The four thrust levers cross a detent together: one click, not four on top of each other.
+            if action == Action::PlayOnce && !once.insert(event.clone()) {
+                continue;
+            }
             match action {
                 // Continuous="false": MSFS plays this to completion exactly
                 // once per entry, never looping, regardless of the Wwise
@@ -998,17 +1157,31 @@ impl Sound {
                 fired.push((self.anim_triggers[i].event.clone(), self.anim_triggers[i].dataref.clone()));
             }
         }
+        // The FCU knobs click per detent from `fcu_click` instead of where
+        // their rotation animation happens to cross one point.
+        fired.retain(|(_, dataref)| !fallback_clicks::is_fcu_rotation(dataref));
+        self.extra_clicks.step(vars, &mut fired);
+        self.extra_clicks.register(vars.xplm);
         // A start state or a preset setting the cockpit moves a hundred switches in a tick.
         if fired.len() > MAX_CLICKS_IN_A_TICK {
             fired.clear();
         }
+        if let Ok(mut q) = COMMAND_CLICKS.lock() {
+            fired.extend(q.drain(..).map(|(event, source)| (event.to_string(), source)));
+        }
+        // One sound per event a tick: two levers or a knob and its trigger together are one click.
+        let mut seen = HashSet::new();
+        fired.retain(|(event, _)| seen.insert(event.clone()));
         for (event, dataref) in fired {
             if installed && crate::sound_pack::replaces(&event) {
                 continue;
             }
             *self.fired.entry(format!("{event} <- {dataref}")).or_insert(0) += 1;
-            if pack && crate::sound_pack::click_sound(click_fallback(&event).unwrap_or(&event)).is_some() {
-                crate::sound_pack::request(click_fallback(&event).unwrap_or(&event));
+            // The pack's own click for this event if it has one (pulloutknob is
+            // its sel2), else the click its kind falls back to.
+            let click = if crate::sound_pack::click_sound(&event).is_some() { event.as_str() } else { click_fallback(&event).unwrap_or(&event) };
+            if pack && crate::sound_pack::click_sound(click).is_some() {
+                crate::sound_pack::request(click);
                 continue;
             }
             self.fire_event(&event, Some(false), None, false);
@@ -1266,6 +1439,12 @@ impl ClickDatarefs {
         Self { names, refs: vec![None; n], values: vec![None; n], of_trigger, retry_in: 0 }
     }
 
+    /// One value per name, `value(i)` reading `names[i]`.
+    fn named(names: Vec<String>) -> Self {
+        let n = names.len();
+        Self { names, refs: vec![None; n], values: vec![None; n], of_trigger: (0..n).collect(), retry_in: 0 }
+    }
+
     fn read(&mut self, vars: &mut Vars) {
         let xplm = vars.xplm;
         if self.retry_in == 0 {
@@ -1425,7 +1604,7 @@ fbw/cockpit/Y	Both	0.1	b
             return None;
         }
         let loaded = load(dir).expect("package loads");
-        let mut sound = Sound { load_rx: None, state: None, pending: Vec::new(), rng_state: 0xDEAD_BEEF_1234_5678, logged_no_audio: false, anim_triggers: Vec::new(), anim_trigger_states: Vec::new(), click_datarefs: ClickDatarefs::new(&[]), fired: std::collections::BTreeMap::new(), fired_since: None, view: ViewMix::default(), handoffs: Vec::new(), voices: Vec::new(), inputs: None, pending_stops: HashMap::new(), last_voice_tick: None, door_ids: Vec::new(), xp_muted: Vec::new(), xplm: None, sound_nodes: HashMap::new(), pose_refs: None, plans: HashMap::new(), stats_since: None, stats_frames: 0, voice_pack: voice_pack::VoicePack::default() };
+        let mut sound = Sound { load_rx: None, state: None, pending: Vec::new(), rng_state: 0xDEAD_BEEF_1234_5678, logged_no_audio: false, anim_triggers: Vec::new(), anim_trigger_states: Vec::new(), click_datarefs: ClickDatarefs::new(&[]), extra_clicks: ExtraClicks::default(), fired: std::collections::BTreeMap::new(), fired_since: None, view: ViewMix::default(), handoffs: Vec::new(), voices: Vec::new(), inputs: None, pending_stops: HashMap::new(), last_voice_tick: None, door_ids: Vec::new(), xp_muted: Vec::new(), xplm: None, sound_nodes: HashMap::new(), pose_refs: None, plans: HashMap::new(), stats_since: None, stats_frames: 0, voice_pack: voice_pack::VoicePack::default() };
         sound.install(loaded);
         Some(sound)
     }
@@ -1576,7 +1755,7 @@ fbw/cockpit/Y	Both	0.1	b
             event: "new_retard".into(),
         };
         let states = anim_triggers::fresh_states(&[trigger.clone()]);
-        let mut sound = Sound { load_rx: None, state: None, pending: Vec::new(), rng_state: 0xDEAD_BEEF_1234_5678, logged_no_audio: false, click_datarefs: ClickDatarefs::new(std::slice::from_ref(&trigger)), anim_triggers: vec![trigger], anim_trigger_states: states, fired: std::collections::BTreeMap::new(), fired_since: None, view: ViewMix::default(), handoffs: Vec::new(), voices: Vec::new(), inputs: None, pending_stops: HashMap::new(), last_voice_tick: None, door_ids: Vec::new(), xp_muted: Vec::new(), xplm: None, sound_nodes: HashMap::new(), pose_refs: None, plans: HashMap::new(), stats_since: None, stats_frames: 0, voice_pack: voice_pack::VoicePack::default() };
+        let mut sound = Sound { load_rx: None, state: None, pending: Vec::new(), rng_state: 0xDEAD_BEEF_1234_5678, logged_no_audio: false, click_datarefs: ClickDatarefs::new(std::slice::from_ref(&trigger)), extra_clicks: ExtraClicks::default(), anim_triggers: vec![trigger], anim_trigger_states: states, fired: std::collections::BTreeMap::new(), fired_since: None, view: ViewMix::default(), handoffs: Vec::new(), voices: Vec::new(), inputs: None, pending_stops: HashMap::new(), last_voice_tick: None, door_ids: Vec::new(), xp_muted: Vec::new(), xplm: None, sound_nodes: HashMap::new(), pose_refs: None, plans: HashMap::new(), stats_since: None, stats_frames: 0, voice_pack: voice_pack::VoicePack::default() };
 
         // No package loaded (`state` stays `None` throughout). A real
         // click happens: the dataref crosses 0.1 moving up.

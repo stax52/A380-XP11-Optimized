@@ -265,6 +265,11 @@ pub fn apply<V: VariableRegistry + SimulatorReaderWriter, X: XplaneIo>(vars: &mu
         return true;
     }
     if let Some(event) = afs_event(name, arg(0)) {
+        // The cockpit's own FCU knobs (the ALT knob among them) send these
+        // as script key events rather than commands: they click here too.
+        if let Some((knob, action)) = afs_events::fcu_click_of(event) {
+            crate::sound::fcu_click(knob, action);
+        }
         afs_events::send(event);
         return true;
     }

@@ -223,8 +223,12 @@ fn replaced(event: &str, fbw: bool, gp: bool) -> bool {
     event.starts_with("Engine_") || REPLACED.contains(&event)
 }
 
+/// What the GP7200 set has no sound for, so FlyByWire's own plays. The thrust
+/// levers' detents are among them: on the 11 December flight (GP7270) the
+/// levers sat in CL at 55 % and FLX at 78 %, inside FlyByWire's detent
+/// ranges, and nothing clicked.
 fn gp_set_lacks(event: &str) -> bool {
-    matches!(event, "CRC_380" | "new_retard" | "aural_minimumnew") || CALLOUTS.iter().any(|(n, _)| *n == event) || click_sound(event).is_some()
+    matches!(event, "CRC_380" | "new_retard" | "aural_minimumnew" | "detent" | "IdleDetent") || CALLOUTS.iter().any(|(n, _)| *n == event) || click_sound(event).is_some()
 }
 
 fn sound_set_name(gp: bool) -> &'static str {
@@ -1429,6 +1433,14 @@ mod tests {
         }
         for e in ["V1", "3click", "aural_100above", "new_2000", "5_380", "pb1on", "apuflapopen", "TR380"] {
             assert!(!replaces(e), "{e}");
+        }
+    }
+
+    #[test]
+    fn with_the_gp7200_set_the_thrust_lever_detents_click_from_flybywire() {
+        for e in ["detent", "IdleDetent"] {
+            assert!(!replaced(e, false, true), "{e}: the GP7200 set has no detent click");
+            assert!(replaced(e, false, false), "{e}: the Trent 900 set keeps its own");
         }
     }
 

@@ -954,12 +954,35 @@ unsafe extern "C" fn on_command(_command: CommandRef, phase: std::ffi::c_int, re
     // A key event is one press: take the command's begin phase.
     if phase == 0 {
         send_from_panel(event);
+        if let Some((knob, action)) = fcu_click_of(event) {
+            crate::sound::fcu_click(knob, action);
+        }
     }
     if suffix.starts_with("sim/") {
         0
     } else {
         1
     }
+}
+
+/// The click an FCU knob event makes (`sound::fallback_clicks`): each detent
+/// of SPD, HDG, ALT, V/S and the baro knobs, and each push or pull.
+pub fn fcu_click_of(event: Event) -> Option<(crate::sound::fallback_clicks::FcuKnob, crate::sound::fallback_clicks::FcuAction)> {
+    use crate::sound::fallback_clicks::{FcuAction::*, FcuKnob::*};
+    use Event::*;
+    Some(match event {
+        FcuSpdInc | FcuSpdDec => (Spd, Turn),
+        FcuHdgInc | FcuHdgDec => (Hdg, Turn),
+        FcuAltInc | FcuAltDec => (Alt, Turn),
+        FcuVsInc | FcuVsDec => (Vs, Turn),
+        FcuEfisBaroTurn(side, _) => (Baro(side), Turn),
+        FcuSpdPush | FcuSpdPull => (Spd, PushPull),
+        FcuHdgPush | FcuHdgPull => (Hdg, PushPull),
+        FcuAltPush | FcuAltPull => (Alt, PushPull),
+        FcuVsPush | FcuVsPull => (Vs, PushPull),
+        FcuEfisBaroPush(side) | FcuEfisBaroPull(side) => (Baro(side), PushPull),
+        _ => return None,
+    })
 }
 
 /// The commands X-Plane knows these events by.
@@ -1070,6 +1093,23 @@ impl PriorityTakeoverCommands {
         // A reload should not leave the button latched held.
         PRIORITY_CAPT_HELD.store(false, Ordering::Relaxed);
         PRIORITY_FO_HELD.store(false, Ordering::Relaxed);
+    }
+}
+
+#[cfg(test)]
+mod fcu_click_tests {
+    use super::*;
+    use crate::sound::fallback_clicks::{FcuAction, FcuKnob};
+
+    #[test]
+    fn every_fcu_knob_detent_push_and_pull_clicks_and_buttons_keep_their_own() {
+        assert_eq!(fcu_click_of(Event::FcuAltInc), Some((FcuKnob::Alt, FcuAction::Turn)));
+        assert_eq!(fcu_click_of(Event::FcuSpdDec), Some((FcuKnob::Spd, FcuAction::Turn)));
+        assert_eq!(fcu_click_of(Event::FcuVsPull), Some((FcuKnob::Vs, FcuAction::PushPull)));
+        assert_eq!(fcu_click_of(Event::FcuEfisBaroTurn(1, -1)), Some((FcuKnob::Baro(1), FcuAction::Turn)));
+        assert_eq!(fcu_click_of(Event::FcuEfisBaroPush(0)), Some((FcuKnob::Baro(0), FcuAction::PushPull)));
+        assert_eq!(fcu_click_of(Event::FcuAp1Push), None, "the AP buttons click from their own trigger");
+        assert_eq!(fcu_click_of(Event::FcuEfisRangeTurn(0, 1)), None, "the ND range knob clicks from its own trigger");
     }
 }
 

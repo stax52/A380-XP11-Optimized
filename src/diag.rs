@@ -151,7 +151,7 @@ pub fn start() {
     });
 }
 
-fn aircraft_dir() -> Option<PathBuf> {
+pub(crate) fn aircraft_dir() -> Option<PathBuf> {
     #[cfg(feature = "js")]
     {
         crate::js_bridge::plugin_dir().and_then(|d| d.parent().and_then(Path::parent).map(Path::to_path_buf))
@@ -891,7 +891,7 @@ unsafe extern "C" fn click_seen(_command: crate::xp::CommandRef, phase: std::ffi
     1
 }
 
-fn cockpit_commands(main_lua: &str) -> Vec<String> {
+pub(crate) fn cockpit_commands(main_lua: &str) -> Vec<String> {
     let opening = "command(\"fbw/cockpit/";
     let mut out = Vec::new();
     let mut rest = main_lua;
