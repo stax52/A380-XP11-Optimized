@@ -449,6 +449,17 @@ pub fn travels_crossed(read_up_deg: f64, read_down_deg: f64, xp11: bool) -> (f64
     }
 }
 
+/// The THS X-Plane 11 flies: FlyByWire's, `offset_deg` nose down (a
+/// non-finite or negative offset counts as none). See
+/// `xp11_tuning::stabilizer_offset_deg` for why.
+pub fn xp11_stabilizer(ths_deg: f64, offset_deg: f64) -> f64 {
+    if offset_deg.is_finite() && offset_deg > 0. {
+        ths_deg - offset_deg
+    } else {
+        ths_deg
+    }
+}
+
 fn legacy_stabilizer_sign() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var("FBW_STAB_SIGN_LEGACY").is_ok_and(|v| v.trim() == "1"))
@@ -1012,7 +1023,11 @@ impl FlightControls {
         };
         let xp11 = crate::xp11_shim::is_xp11();
         let (travel_up_deg, travel_down_deg) = travels_crossed(travel(r.trim_travel_up), travel(r.trim_travel_down), xp11);
-        let ratio = trim_ratio(s.ths_deg, travel_up_deg, travel_down_deg);
+        // X-Plane 11 flies the stabiliser a fixed amount nose down of
+        // FlyByWire's THS, so FlyByWire's take-off trim fits its flight model
+        // (`xp11_tuning::stabilizer_offset_deg`, 0 on X-Plane 12).
+        let ths_xp_deg = xp11_stabilizer(s.ths_deg, crate::xp11_tuning::stabilizer_offset_deg());
+        let ratio = trim_ratio(ths_xp_deg, travel_up_deg, travel_down_deg);
         // Both the requested and the actual trim, so X-Plane's own trim
         // motor has nothing to run towards. Neither one moves the
         // stabiliser aerodynamically once `override_control_surfaces` is
@@ -1027,7 +1042,7 @@ impl FlightControls {
         // real angle, clamped the same crossed way as `ratio` but kept in
         // degrees, because `override_control_surfaces` stops X-Plane
         // applying trim to the stabiliser incidence itself.
-        let stab_deg = if xp11 { trim_degrees_nose_up(s.ths_deg, travel_up_deg, travel_down_deg) } else { trim_degrees(s.ths_deg, travel_up_deg, travel_down_deg) };
+        let stab_deg = if xp11 { trim_degrees_nose_up(ths_xp_deg, travel_up_deg, travel_down_deg) } else { trim_degrees(s.ths_deg, travel_up_deg, travel_down_deg) };
         if let Some(d) = r.stabilizer {
             xplm.set_f(d, stab_deg as f32);
         }
@@ -1276,6 +1291,24 @@ mod tests {
             assert!(close(deg, from_ratio), "THS {ths}: {deg} vs {from_ratio}");
         }
         assert!(close(trim_degrees_nose_up(5., 0., 10.), 0.));
+    }
+
+    #[test]
+    fn x_plane_11_flies_the_take_off_trim_nose_down_by_the_offset() {
+        let (up, dn) = travels_crossed(10., 2., true);
+        // 11 December: FlyByWire's take-off THS 2.83 at CG 36.5 %; X-Plane 11 settled near 1.35 after lift-off.
+        let ths = xp11_stabilizer(2.83, 1.3);
+        assert!(close(ths, 1.53));
+        assert!(close(trim_ratio(ths, up, dn), 0.153));
+        assert!(close(trim_degrees_nose_up(ths, up, dn), 1.53));
+        // In cruise the autotrim settles 1.3 higher on FlyByWire's scale: the same stabiliser as before.
+        assert!(close(xp11_stabilizer(-1.2 + 1.3, 1.3), -1.2));
+        // FlyByWire's nose-down stop stays X-Plane's (clamped), so nothing new saturates.
+        assert!(close(trim_ratio(xp11_stabilizer(-2., 1.3), up, dn), -1.));
+        // Off, or nonsense, is FlyByWire's THS unchanged.
+        assert!(close(xp11_stabilizer(2.83, 0.), 2.83));
+        assert!(close(xp11_stabilizer(2.83, -1.), 2.83));
+        assert!(close(xp11_stabilizer(2.83, f64::NAN), 2.83));
     }
 
     #[test]

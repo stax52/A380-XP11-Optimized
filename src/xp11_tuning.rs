@@ -69,6 +69,26 @@
 //! `fbw/event/..._PUSH`/`_PULL` commands of those knobs instead. A hardware
 //! button bound to one of those commands is swapped too; 0 restores the
 //! commands' plain meaning.
+//!
+//! `stabilizer_offset_deg` (default 1.3) sets X-Plane 11's stabiliser this
+//! many degrees nose down of FlyByWire's THS. FlyByWire sets the take-off
+//! trim from the CG with a schedule made for its MSFS flight model (2.83 deg
+//! nose up at 36.5 % MAC). In all six recorded take-offs (4-11 December, 368 t,
+//! CG 36.2-36.6 %, CONF 1+F) X-Plane 11's aircraft rotated at 2-3 deg/s on a
+//! tenth of the stick, and after the stick was let go at 5-6 deg the nose
+//! kept rising to 10-13.7 deg on its own: FlyByWire keeps the ground law for
+//! 5 s after lift-off (A380PitchNormalLaw: in_flight waits 5 s), so stick
+//! centred is elevator centred and only the trim acts. Flight mode then put
+//! 1.3-4.4 deg of nose-down elevator on and trimmed the THS from about 3.0 to
+//! about 1.35 (elevator-corrected, 20 s after lift-off, 175-187 kt): the trim
+//! X-Plane 11's model needs there is about 1.5 deg less nose up than the
+//! take-off setting, less a little for the lower speed and ground effect at
+//! lift-off. The offset is constant, so in flight the autotrim simply settles
+//! that much higher on FlyByWire's scale and the stabiliser X-Plane flies is
+//! the same as before; landing is the same (the THS resets only at taxi speed,
+//! 27 kt on 11 December). FlyByWire's own THS, its take-off setting and the
+//! ECAM indication are untouched, so no PITCH TRIM/CG DISAGREE check moves.
+//! 0 hands X-Plane FlyByWire's THS as before.
 
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -88,7 +108,9 @@ pitch_stick_curve=0.5\n\
 ; elevator_follow_band_deg: small elevator corrections reach X-Plane without the hydraulic lag (0 = off).\n\
 elevator_follow_band_deg=0.5\n\
 ; fcu_knob_lower_half_pulls: 1 = lower half of an FCU knob pulls (selected), upper half pushes (managed), as ToLiss; 0 = reversed.\n\
-fcu_knob_lower_half_pulls=1\n";
+fcu_knob_lower_half_pulls=1\n\
+; stabilizer_offset_deg: X-Plane's stabiliser this many degrees nose down of FlyByWire's trim, so the take-off trim fits X-Plane 11 (0 = off).\n\
+stabilizer_offset_deg=1.3\n";
 
 /// `pitch_stick_curve` when the file does not set it.
 pub const PITCH_STICK_CURVE: f64 = 0.5;
@@ -104,6 +126,9 @@ pub const AUTOPILOT_ELEVATOR_SCALE: f64 = 0.45;
 pub const ELEVATOR_FOLLOW_BAND_DEG: f64 = 0.5;
 /// `fcu_knob_lower_half_pulls` when the file does not set it.
 pub const FCU_KNOB_LOWER_HALF_PULLS: bool = true;
+/// `stabilizer_offset_deg` when the file does not set it (see the module's
+/// documentation).
+pub const STABILIZER_OFFSET_DEG: f64 = 1.3;
 /// [`ElevatorFollower`]'s lag behind the order, s: a well-damped elevator
 /// servo's small-signal response.
 pub const ELEVATOR_FOLLOW_TAU_S: f64 = 0.06;
@@ -118,6 +143,7 @@ struct State {
     pitch_stick_curve: f64,
     elevator_follow_band_deg: f64,
     fcu_knob_lower_half_pulls: bool,
+    stabilizer_offset_deg: f64,
     template_written: bool,
 }
 
@@ -129,6 +155,7 @@ static STATE: Mutex<State> = Mutex::new(State {
     pitch_stick_curve: PITCH_STICK_CURVE,
     elevator_follow_band_deg: ELEVATOR_FOLLOW_BAND_DEG,
     fcu_knob_lower_half_pulls: FCU_KNOB_LOWER_HALF_PULLS,
+    stabilizer_offset_deg: STABILIZER_OFFSET_DEG,
     template_written: false,
 });
 
@@ -189,6 +216,26 @@ pub fn parse_fcu_knob_lower_half_pulls(text: &str) -> bool {
         Some(v) if ["1", "true", "yes", "on"].contains(&v.as_str()) => true,
         _ => FCU_KNOB_LOWER_HALF_PULLS,
     }
+}
+
+/// The `stabilizer_offset_deg` in `text`, clamped to 0..3, or
+/// [`STABILIZER_OFFSET_DEG`] when absent or unreadable.
+pub fn parse_stabilizer_offset_deg(text: &str) -> f64 {
+    crate::efb::parse_ini(text)
+        .get("stabilizer_offset_deg")
+        .and_then(|v| v.trim().replace(',', ".").parse::<f64>().ok())
+        .filter(|v| v.is_finite())
+        .map_or(STABILIZER_OFFSET_DEG, |v| v.clamp(0., 3.))
+}
+
+/// How far X-Plane's stabiliser sits nose down of FlyByWire's THS, degrees:
+/// 0 on X-Plane 12, else the file's value or [`STABILIZER_OFFSET_DEG`].
+pub fn stabilizer_offset_deg() -> f64 {
+    if !crate::xp11_shim::is_xp11() {
+        return 0.;
+    }
+    let _ = scales();
+    STATE.lock().map_or(STABILIZER_OFFSET_DEG, |s| s.stabilizer_offset_deg)
 }
 
 /// Whether the FCU and EFIS baro knobs' PUSH and PULL commands are swapped
@@ -291,6 +338,11 @@ fn scales() -> (f64, f64, f64, f64, f64) {
         if v != s.fcu_knob_lower_half_pulls {
             crate::log(&format!("xp11 tuning: fcu_knob_lower_half_pulls {} (was {})", v as u8, s.fcu_knob_lower_half_pulls as u8));
             s.fcu_knob_lower_half_pulls = v;
+        }
+        let v = parse_stabilizer_offset_deg(&text);
+        if (v - s.stabilizer_offset_deg).abs() > 1e-9 {
+            crate::log(&format!("xp11 tuning: stabilizer_offset_deg {:.2} (was {:.2})", v, s.stabilizer_offset_deg));
+            s.stabilizer_offset_deg = v;
         }
     }
     (s.elevator_scale, s.autopilot_elevator_scale, s.autopilot_pitch_gain_max, s.pitch_stick_curve, s.elevator_follow_band_deg)
@@ -428,6 +480,18 @@ mod tests {
         assert!(parse_fcu_knob_lower_half_pulls("fcu_knob_lower_half_pulls=1"));
         assert!(parse_fcu_knob_lower_half_pulls("fcu_knob_lower_half_pulls=maybe"));
         assert!(parse_fcu_knob_lower_half_pulls("; fcu_knob_lower_half_pulls=0"), "commented out");
+    }
+
+    #[test]
+    fn the_stabilizer_offset_is_read_clamped_and_defaults_to_1_3() {
+        assert_eq!(parse_stabilizer_offset_deg(""), STABILIZER_OFFSET_DEG);
+        assert_eq!(parse_stabilizer_offset_deg(TEMPLATE), STABILIZER_OFFSET_DEG);
+        assert_eq!(parse_stabilizer_offset_deg("stabilizer_offset_deg = 0"), 0.);
+        assert_eq!(parse_stabilizer_offset_deg("stabilizer_offset_deg=0,8"), 0.8);
+        assert_eq!(parse_stabilizer_offset_deg("stabilizer_offset_deg=9"), 3.);
+        assert_eq!(parse_stabilizer_offset_deg("stabilizer_offset_deg=-1"), 0.);
+        assert_eq!(parse_stabilizer_offset_deg("stabilizer_offset_deg=lots"), STABILIZER_OFFSET_DEG);
+        assert_eq!(parse_stabilizer_offset_deg("; stabilizer_offset_deg=0"), STABILIZER_OFFSET_DEG, "commented out");
     }
 
     #[test]
