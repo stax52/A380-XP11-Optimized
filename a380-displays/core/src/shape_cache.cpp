@@ -1,6 +1,7 @@
 #include "a380/shape_cache.h"
 
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <unordered_map>
 
@@ -30,14 +31,39 @@ struct Mask {
     size_t bytes = 0;
 };
 
+// Each mask is a GPU render target of its own. Two generations of A380_SHAPE_CACHE_MB each
+// (default 8; 0 = the earlier single 48 MB cache cleared whole): when the current one is full it
+// becomes the old one, and masks still drawn move back on their next lookup.
 struct Cache {
-    std::unordered_map<std::string, Mask> masks;
+    std::unordered_map<std::string, Mask> masks, old;
     std::unordered_map<std::string, int> seen;
     size_t bytes = 0;
+
+    const Mask* find(const std::string& k) {
+        if (auto hit = masks.find(k); hit != masks.end()) return &hit->second;
+        auto hit = old.find(k);
+        if (hit == old.end()) return nullptr;
+        bytes += hit->second.bytes;
+        const Mask* moved = &masks.emplace(k, std::move(hit->second)).first->second;
+        old.erase(hit);
+        return moved;
+    }
+
+    void make_room(size_t adding) {
+        static const int mb = [] {
+            const char* v = getenv_cached("A380_SHAPE_CACHE_MB");
+            return v ? std::atoi(v) : 8;
+        }();
+        const size_t budget = mb > 0 ? ((size_t)mb << 20) : (48u << 20);
+        if (bytes + adding <= budget) return;
+        if (mb > 0) old = std::move(masks);
+        else old.clear();
+        masks.clear();
+        bytes = 0;
+    }
 };
 
 constexpr int kMaxSide = 1024;
-constexpr size_t kBudget = 48u << 20;
 
 // A dash is the one path effect allowed: its intervals and phase go in the key.
 bool simple_paint(const SkPaint& p, std::string* dash) {
@@ -93,8 +119,8 @@ bool draw_shape_cached(SkCanvas& canvas, const std::string& key, const SkRect& l
     put(k, (uint8_t)paint.getStrokeJoin()), put(k, paint.getStrokeMiter());
     thread_local Cache cache;
     const Mask* mask = nullptr;
-    if (auto hit = cache.masks.find(k); hit != cache.masks.end()) {
-        mask = &hit->second;
+    if (const Mask* hit = cache.find(k)) {
+        mask = hit;
     } else {
         int& count = cache.seen[k];
         if (++count < 2) {
@@ -122,10 +148,7 @@ bool draw_shape_cached(SkCanvas& canvas, const std::string& key, const SkRect& l
         made.left = left;
         made.top = top;
         made.bytes = (size_t)w * (size_t)h + k.size() + 64;
-        if (cache.bytes + made.bytes > kBudget) {
-            cache.masks.clear();
-            cache.bytes = 0;
-        }
+        cache.make_room(made.bytes);
         cache.bytes += made.bytes;
         mask = &cache.masks.emplace(std::move(k), std::move(made)).first->second;
     }

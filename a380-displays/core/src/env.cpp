@@ -1,6 +1,9 @@
 #include "a380/env.h"
 
 #include <cstdlib>
+#ifdef _WIN32
+#include <windows.h>
+#endif
 #include <optional>
 #include <string>
 #include <string_view>
@@ -23,7 +26,17 @@ const char* getenv_cached(const char* key) {
     auto it = cache.find(std::string_view(key));
     if (it == cache.end()) {
         const char* v = std::getenv(key);
-        it = cache.emplace(key, v ? std::optional<std::string>(v) : std::nullopt).first;
+        std::optional<std::string> value = v ? std::optional<std::string>(v) : std::nullopt;
+#ifdef _WIN32
+        // The C runtime copies the environment at start; a host (the X-Plane plugin) that sets a
+        // variable later does it in the process environment, read here.
+        if (!value) {
+            char buf[512];
+            DWORD n = GetEnvironmentVariableA(key, buf, sizeof buf);
+            if (n > 0 && n < sizeof buf) value = std::string(buf, n);
+        }
+#endif
+        it = cache.emplace(key, std::move(value)).first;
     }
     return it->second ? it->second->c_str() : nullptr;
 }
