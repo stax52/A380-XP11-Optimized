@@ -2,6 +2,10 @@ name: XP11 v1.0.5 compatibility plugin
 on:
   push:
     branches: [xp11/v1.0.5-compatibility, xp11/pitch-trim-fix, xp11/flight-test-2, xp11/flight-test-3, xp11/ap-pitch-lab, xp11/ap-pitch-v14]
+    # The C++ screens library has its own workflow; this plugin loads the installed one.
+    paths-ignore:
+      - ".github/workflows/xp11-displays-windows.yml"
+      - "a380-displays/**"
   workflow_dispatch:
 
 permissions:

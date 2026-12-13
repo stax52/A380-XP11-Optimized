@@ -1,0 +1,128 @@
+# Builds a380_displays.dll (the C++ cockpit screens) on Windows from a380-displays/, against
+# Skia chrome/m152 built with Ganesh GL by MSVC with a380-displays/tools/skia/args.gn, as the
+# release's library was (build.rs: MSVC through vcvars, Skia at E:/skia-c152 out/c152v). Skia
+# is cached by its revision and the args, so only the first run (or a Skia branch move) pays
+# for it. The library goes beside win.xpl in plugins/fbw_a380_systems/64.
+name: XP11 C++ screens library (Windows)
+
+on:
+  push:
+    branches: [xp11/ap-pitch-v14]
+    paths:
+      - ".github/workflows/xp11-displays-windows.yml"
+      - "a380-displays/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  SKIA_BRANCH: chrome/m152
+
+jobs:
+  dll:
+    runs-on: windows-2022
+    timeout-minutes: 300
+    steps:
+      - name: Enable long Git paths
+        run: git config --global core.longpaths true
+
+      - uses: actions/checkout@v4
+
+      - name: Tools
+        shell: pwsh
+        run: |
+          python -m pip install --quiet ninja
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          "VS_PATH=$vs" | Out-File -FilePath $env:GITHUB_ENV -Append
+          Write-Host "Visual Studio: $vs"
+
+      - name: Skia source
+        shell: pwsh
+        run: |
+          # forward slashes: the cache step's glob and CMake both take them
+          $skia = (Join-Path $env:RUNNER_TEMP "skia") -replace '\\', '/'
+          git clone --depth 1 --branch $env:SKIA_BRANCH https://skia.googlesource.com/skia.git $skia
+          "SKIA=$skia" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "SKIA_REV=$(git -C $skia rev-parse HEAD)" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Cache Skia build
+        id: skia-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.SKIA }}/out/c152v/*.lib
+          key: skia-win-msvc-${{ env.SKIA_REV }}-${{ hashFiles('a380-displays/tools/skia/args.gn') }}
+
+      - name: Skia dependencies
+        working-directory: ${{ env.SKIA }}
+        shell: pwsh
+        run: |
+          python tools/git-sync-deps
+          python bin/fetch-gn
+
+      - name: Build Skia
+        if: steps.skia-cache.outputs.cache-hit != 'true'
+        working-directory: ${{ env.SKIA }}
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force out/c152v | Out-Null
+          $vc = ($env:VS_PATH -replace '\\', '/') + "/VC"
+          # args.gn as the release used it, with this machine's Visual Studio
+          (Get-Content "$env:GITHUB_WORKSPACE/a380-displays/tools/skia/args.gn") `
+            -replace '^win_vc = .*$', "win_vc = `"$vc`"" | Set-Content out/c152v/args.gn
+          Get-Content out/c152v/args.gn
+          bin/gn gen out/c152v
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ninja -C out/c152v skia
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-ChildItem out/c152v/*.lib | Format-Table Name, Length
+
+      - name: Build the library
+        shell: cmd
+        run: |
+          call "%VS_PATH%\VC\Auxiliary\Build\vcvars64.bat" >nul
+          if errorlevel 1 exit /b 1
+          rem the build folder must be outside the source tree
+          cmake -S a380-displays -B "%RUNNER_TEMP%\build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=cl -DA380_GPU=ON "-DA380_SKIA_ROOT=%SKIA%" "-DA380_SKIA_LIB_DIR=%SKIA%\out\c152v"
+          if errorlevel 1 exit /b 1
+          cmake --build "%RUNNER_TEMP%\build" --target a380_displays c_api_test_dll a380disp_render
+          if errorlevel 1 exit /b 1
+          dir "%RUNNER_TEMP%\build\*.dll" "%RUNNER_TEMP%\build\*.exe"
+
+      - name: Check the library
+        shell: cmd
+        run: |
+          call "%VS_PATH%\VC\Auxiliary\Build\vcvars64.bat" >nul
+          dumpbin /exports "%RUNNER_TEMP%\build\a380_displays.dll" > "%RUNNER_TEMP%\exports.txt"
+          type "%RUNNER_TEMP%\exports.txt"
+          findstr /c:"a380d_abi_version" "%RUNNER_TEMP%\exports.txt" >nul || exit /b 1
+          findstr /c:"a380d_draw_layers_gpu" "%RUNNER_TEMP%\exports.txt" >nul || exit /b 1
+          dumpbin /dependents "%RUNNER_TEMP%\build\a380_displays.dll"
+
+      - name: Run the C API test (no GPU on the runner; informative)
+        continue-on-error: true
+        shell: cmd
+        run: |
+          cd /d "%RUNNER_TEMP%\build"
+          c_api_test_dll.exe > "%RUNNER_TEMP%\c_api_test.txt" 2>&1
+          set rc=%errorlevel%
+          type "%RUNNER_TEMP%\c_api_test.txt"
+          exit /b %rc%
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP "package"
+          New-Item -ItemType Directory -Force $out | Out-Null
+          Copy-Item "$env:RUNNER_TEMP/build/a380_displays.dll" $out
+          Copy-Item "$env:RUNNER_TEMP/build/a380disp_render.exe" $out
+          Copy-Item "$env:RUNNER_TEMP/exports.txt" $out
+          if (Test-Path "$env:RUNNER_TEMP/c_api_test.txt") { Copy-Item "$env:RUNNER_TEMP/c_api_test.txt" $out }
+          "Skia $env:SKIA_BRANCH $env:SKIA_REV" | Set-Content "$out/BUILD.txt"
+          (Get-FileHash "$out/a380_displays.dll" -Algorithm SHA256).Hash | Add-Content "$out/BUILD.txt"
+          Get-ChildItem $out | Format-Table Name, Length
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xp11-a380-displays-win
+          path: ${{ runner.temp }}/package
