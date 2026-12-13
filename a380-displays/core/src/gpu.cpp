@@ -946,9 +946,16 @@ void gpu_housekeeping(const char* display_id) {
     if (!announced) {
         announced = true;
         char line[200];
-        std::snprintf(line, sizeof line, "library xp11-diag1: %s's thread frees GPU resources idle %d s%s", display_id, cleanup_s,
-                      cleanup_s > 0 ? "" : " (off)");
+        std::snprintf(line, sizeof line, "library xp11-diag1: %s's thread frees GPU resources idle %d s%s, GPU cache budget %s MB", display_id, cleanup_s,
+                      cleanup_s > 0 ? "" : " (off)",
+                      a380::getenv_cached("A380_GPU_CACHE_MB") ? a380::getenv_cached("A380_GPU_CACHE_MB") : "96");
         profile_emit(line);
+    }
+    if (frames == 0) {
+        // Skia's default is 256 MB per context, and every screen thread has its own context.
+        const char* v = a380::getenv_cached("A380_GPU_CACHE_MB");
+        const int mb = v ? std::atoi(v) : 96;
+        if (mb > 0) gpu->setResourceCacheLimit((size_t)mb << 20);
     }
     ++frames;
     if (cleanup_s > 0 && frames % 60 == 0) gpu->performDeferredCleanup(std::chrono::seconds(cleanup_s));

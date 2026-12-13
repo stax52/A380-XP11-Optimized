@@ -151,6 +151,8 @@ struct MaskEntry {
 struct MaskCache {
     std::unordered_map<std::string, MaskEntry> map;
     size_t bytes = 0;
+    // since the last text_cache_stats(): lookups that found a mask, masks made, whole-cache clears
+    size_t hits = 0, made = 0, clears = 0;
 };
 
 // The two text blob caches (cached_blob, draw_glyph_run), here so text_cache_stats can count them.
@@ -513,6 +515,7 @@ static bool draw_lcd_from_glyphs(SkCanvas& canvas, const void* text, size_t byte
     MaskCache& cache = mask_cache();
     const MaskEntry* ent = nullptr;
     if (auto hit = cache.map.find(key); hit != cache.map.end()) {
+        cache.hits++;
         ent = &hit->second;
     } else {
         SkRect b;
@@ -543,6 +546,7 @@ static bool draw_lcd_from_glyphs(SkCanvas& canvas, const void* text, size_t byte
         static const size_t kMaskBudget = 48u << 20;
         if (cache.bytes > kMaskBudget) {
             cache.map.clear();
+            cache.clears++;
             cache.bytes = 0;
         }
         MaskEntry e;
@@ -554,6 +558,7 @@ static bool draw_lcd_from_glyphs(SkCanvas& canvas, const void* text, size_t byte
         }
         e.bytes = (size_t)W * (size_t)H * 4 * layers.size() + key.size() + 64;
         cache.bytes += e.bytes;
+        cache.made++;
         ent = &cache.map.emplace(std::move(key), std::move(e)).first->second;
     }
     if (glyphs::baking()) return false;
@@ -574,10 +579,12 @@ static bool draw_lcd_from_glyphs(SkCanvas& canvas, const void* text, size_t byte
 void set_transparent_target(bool on) { g_transparent_target = on; }
 
 std::string text_cache_stats() {
-    const MaskCache& m = mask_cache();
-    char line[200];
-    std::snprintf(line, sizeof line, "text masks %zu (%.1f MB), blobs %zu + %zu, glyphs %zu", m.map.size(), m.bytes / 1048576.0,
-                  t_text_blobs.size(), t_run_blobs.size(), glyphs::scaled_count());
+    MaskCache& m = mask_cache();
+    char line[300];
+    std::snprintf(line, sizeof line, "text masks %zu (%.1f MB; since last: %zu reused, %zu made, %zu full clears), blobs %zu + %zu, glyphs %zu",
+                  m.map.size(), m.bytes / 1048576.0, m.hits, m.made, m.clears, t_text_blobs.size(), t_run_blobs.size(),
+                  glyphs::scaled_count());
+    m.hits = m.made = m.clears = 0;
     return line;
 }
 
@@ -786,6 +793,7 @@ void draw_simple_text(SkCanvas& canvas, const void* text, size_t bytes, SkTextEn
     MaskCache& cache = mask_cache();
     double ox = std::floor(dx), oy = std::floor(dy);
     if (auto hit = cache.map.find(mask_key); hit != cache.map.end()) {
+        cache.hits++;
         const MaskEntry& e = hit->second;
         canvas.save();
         canvas.resetMatrix();
@@ -968,9 +976,11 @@ void draw_simple_text(SkCanvas& canvas, const void* text, size_t bytes, SkTextEn
     static const size_t kMaskBudget = 48u << 20;
     if (cache.bytes > kMaskBudget) {
         cache.map.clear();
+        cache.clears++;
         cache.bytes = 0;
     }
     size_t cost = (size_t)W * (size_t)H + mask_key.size() + 64;
+    cache.made++;
     cache.map.emplace(std::move(mask_key), MaskEntry{img, L, T, cost});
     cache.bytes += cost;
     canvas.save();
@@ -1037,6 +1047,7 @@ float draw_stroked_text(SkCanvas& canvas, std::string_view text, float x, float 
     mask_key.append(text.data(), text.size());
     MaskCache& cache = mask_cache();
     if (auto hit = cache.map.find(mask_key); hit != cache.map.end()) {
+        cache.hits++;
         const MaskEntry& e = hit->second;
         SkPaint hp;
         hp.setColor(stroke);
@@ -1095,9 +1106,11 @@ float draw_stroked_text(SkCanvas& canvas, std::string_view text, float x, float 
     static const size_t kMaskBudget = 48u << 20;
     if (cache.bytes > kMaskBudget) {
         cache.map.clear();
+        cache.clears++;
         cache.bytes = 0;
     }
     size_t cost = (size_t)W * (size_t)H + mask_key.size() + 64;
+    cache.made++;
     cache.map.emplace(std::move(mask_key), MaskEntry{mask_image, L, T, cost});
     cache.bytes += cost;
     SkPaint ip;

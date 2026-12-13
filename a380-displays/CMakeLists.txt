@@ -25,7 +25,7 @@ set(A380_SKIA_LIB_DIR "E:/A380/fbw-build/target/x86_64-pc-windows-msvc/release/b
 if(WIN32)
   set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
   add_compile_options(/utf-8 /EHsc /permissive- /Zc:__cplusplus /bigobj)
-  add_compile_definitions(_CRT_SECURE_NO_WARNINGS WIN32_LEAN_AND_MEAN NOMINMAX NDEBUG
+  add_compile_definitions(_CRT_SECURE_NO_WARNINGS WIN32_LEAN_AND_MEAN NOMINMAX NDEBUG _DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR
     SK_TYPEFACE_FACTORY_DIRECTWRITE SK_FONTMGR_DIRECTWRITE_AVAILABLE SK_FONTMGR_GDI_AVAILABLE)
   set(A380_SKIA_LIBS "${A380_SKIA_LIB_DIR}/skia.lib")
   foreach(l skcms libpng zlib wuffs expat)
