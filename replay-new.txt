@@ -1,0 +1,378 @@
+flight: 24 dumps, 1177 variables, 139.9 to 3954.0 s; replaying 15 min at 20 fps (slow screens 15 fps), speed 4.4x, 4 threads
+start: private 5 MB, working set 11 MB (peak 11 MB)
+thread 2: nd-1 layer nd-1 reads 143 of 149 variables from the flight
+thread 3: nd-2 layer nd-2 reads 148 of 154 variables from the flight
+thread 1: pfd-2 layer pfd-2 reads 319 of 319 variables from the flight
+thread 0: pfd-1 layer pfd-1 reads 304 of 304 variables from the flight
+thread 2: fcu layer fcu reads 32 of 32 variables from the flight
+thread 3: isislegacy layer isislegacy reads 35 of 35 variables from the flight
+thread 3 (GPU): nd-2 1152x1536 isislegacy 768x768
+thread 0: ewd layer ewd reads 132 of 132 variables from the flight
+thread 1: sd layer sd reads 532 of 532 variables from the flight
+thread 1: sd layer sdv2 reads 119 of 120 variables from the flight
+thread 0: snd layer snd reads 27 of 27 variables from the flight
+thread 1 (GPU): pfd-2 1152x1536 sd 1152x1536
+thread 2 (GPU): nd-1 1152x1536 fcu 2560x1280
+thread 0 (GPU): pfd-1 1152x1536 ewd 1152x1536 snd 768x768
+library: display unit 91: booting (brightness 0.85, powered 1, cold and dark 1)
+library: library xp11-diag1: nd-2's thread frees GPU resources idle 10 s, GPU cache budget 96 MB
+library: display unit 89: booting (brightness 0.85, powered 1, cold and dark 1)
+library: library xp11-diag1: nd-1's thread frees GPU resources idle 10 s, GPU cache budget 96 MB
+library: display unit 90: booting (brightness 0.85, powered 1, cold and dark 1)
+library: library xp11-diag1: pfd-2's thread frees GPU resources idle 10 s, GPU cache budget 96 MB
+library: display unit 88: booting (brightness 0.85, powered 1, cold and dark 1)
+library: library xp11-diag1: pfd-1's thread frees GPU resources idle 10 s, GPU cache budget 96 MB
+library: display unit 92: booting (brightness 0.85, powered 1, cold and dark 1)
+library: display unit 93: booting (brightness 0.85, powered 1, cold and dark 1)
+library: display unit 93: booting (brightness 0.85, powered 1, cold and dark 1)
+library: display unit 90: self test (brightness 0.85, powered 1, cold and dark 1)
+library: display unit 88: self test (brightness 0.85, powered 1, cold and dark 1)
+library: display unit 91: self test (brightness 0.85, powered 1, cold and dark 1)
+library: display unit 93: self test (brightness 0.85, powered 1, cold and dark 1)
+library: display unit 93: self test (brightness 0.85, powered 1, cold and dark 1)
+library: display unit 92: self test (brightness 0.85, powered 1, cold and dark 1)
+library: display unit 89: self test (brightness 0.85, powered 1, cold and dark 1)
+library: display unit 91: on (brightness 0.85, powered 1, cold and dark 1)
+library: display unit 90: on (brightness 0.85, powered 1, cold and dark 1)
+library: display unit 88: on (brightness 0.85, powered 1, cold and dark 1)
+library: display unit 89: on (brightness 0.85, powered 1, cold and dark 1)
+library: display unit 92: on (brightness 0.85, powered 1, cold and dark 1)
+library: display unit 93: on (brightness 0.85, powered 1, cold and dark 1)
+library: display unit 93: on (brightness 0.85, powered 1, cold and dark 1)
+wall     10 s,   2.7% done: private 484 MB, working set 434 MB (peak 434 MB)
+library: gpu cache (isislegacy's thread): 156 resources 9.2 MB, 4.5 MB purgeable, budget 96 MB; text masks 147 (0.5 MB; since last: 11844 reused, 147 made of which 10 rotated 0 outlined in 43 ms, 0 turns), blobs 1 + 0, glyphs 0
+library: gpu cache (pfd-1's thread): 282 resources 22.8 MB, 12.2 MB purgeable, budget 96 MB; text masks 255 (1.2 MB; since last: 8201 reused, 255 made of which 1 rotated 0 outlined in 60 ms, 0 turns), blobs 34 + 11, glyphs 0
+library: gpu cache (fcu's thread): 132 resources 9.6 MB, 0.5 MB purgeable, budget 96 MB; text masks 103 (0.4 MB; since last: 8657 reused, 103 made of which 10 rotated 0 outlined in 27 ms, 0 turns), blobs 15 + 0, glyphs 0
+wall     20 s,   4.0% done: private 489 MB, working set 439 MB (peak 439 MB)
+flight    1.0 min (replay t  263.8 s) thread 3: nd-2 21.78 ms (max 1170.8, 900 draws) isislegacy 6.53 ms (max 111.5, 900 draws)
+library: gpu cache (pfd-2's thread): 535 resources 19.9 MB, 12.2 MB purgeable, budget 96 MB; text masks 496 (2.4 MB; since last: 34325 reused, 496 made of which 2 rotated 0 outlined in 121 ms, 0 turns), blobs 0 + 0, glyphs 0
+wall     30 s,   5.3% done: private 527 MB, working set 475 MB (peak 476 MB)
+flight    1.0 min (replay t  263.8 s) thread 2: nd-1 23.77 ms (max 1077.7, 900 draws) fcu 14.07 ms (max 357.7, 900 draws)
+library: gpu cache (isislegacy's thread): 491 resources 6.3 MB, 0.5 MB purgeable, budget 96 MB; text masks 483 (1.6 MB; since last: 19710 reused, 336 made of which 0 rotated 0 outlined in 75 ms, 0 turns), blobs 1 + 0, glyphs 0
+wall     40 s,   6.5% done: private 529 MB, working set 477 MB (peak 479 MB)
+library: gpu cache (fcu's thread): 483 resources 12.6 MB, 1.7 MB purgeable, budget 96 MB; text masks 451 (1.5 MB; since last: 18537 reused, 348 made of which 36 rotated 0 outlined in 114 ms, 0 turns), blobs 16 + 0, glyphs 0
+wall     50 s,   7.7% done: private 533 MB, working set 478 MB (peak 483 MB)
+library: gpu cache (pfd-1's thread): 471 resources 23.9 MB, 12.2 MB purgeable, budget 96 MB; text masks 444 (2.3 MB; since last: 19971 reused, 189 made of which 1 rotated 0 outlined in 45 ms, 0 turns), blobs 58 + 11, glyphs 0
+wall     60 s,   8.9% done: private 534 MB, working set 481 MB (peak 483 MB)
+flight    1.0 min (replay t  263.8 s) thread 1: pfd-2 34.47 ms (max 2181.3, 1200 draws) sd 21.98 ms (max 657.2, 900 draws)
+flight    2.0 min (replay t  527.8 s) thread 3: nd-2 28.34 ms (max 98.3, 900 draws) isislegacy 13.69 ms (max 74.9, 900 draws)
+library: gpu cache (isislegacy's thread): 582 resources 6.5 MB, 0.5 MB purgeable, budget 96 MB; text masks 573 (1.8 MB; since last: 32526 reused, 90 made of which 34 rotated 0 outlined in 25 ms, 0 turns), blobs 1 + 0, glyphs 0
+wall     70 s,  10.0% done: private 534 MB, working set 480 MB (peak 483 MB)
+flight    1.0 min (replay t  263.8 s) thread 0: pfd-1 34.68 ms (max 1373.1, 1200 draws) ewd 27.69 ms (max 85.9, 900 draws) snd 6.36 ms (max 78.1, 900 draws)
+library: gpu cache (sd's thread): 562 resources 20.0 MB, 13.2 MB purgeable, budget 96 MB; text masks 520 (2.4 MB; since last: 60269 reused, 24 made of which 0 rotated 0 outlined in 5 ms, 0 turns), blobs 0 + 0, glyphs 0
+wall     80 s,  11.2% done: private 535 MB, working set 478 MB (peak 485 MB)
+flight    2.0 min (replay t  527.8 s) thread 2: nd-1 36.17 ms (max 118.8, 900 draws) fcu 16.02 ms (max 150.1, 900 draws)
+library: pfd-2 per frame: total 1.810 ms | draw_horizon 0.278 draw_fixed_center 0.054 masks 0.011 draw_heading 0.146 draw_alt 0.097 draw_speed 0.076 draw_speed_offtape 0.020 draw_ls 0.009 draw_heading_offtape 0.092 draw_fixed_upper 0.067 draw_warnings 0.006 draw_vsi 0.072 draw_selected 0.119 draw_alt_offtape 0.098 draw_linear_dev 0.003 draw_baro 0.020 draw_mach 0.000 draw_fma 0.070 draw_lower 0.069 draw_trim 0.504
+library: gpu cache (fcu's thread): 483 resources 12.6 MB, 1.7 MB purgeable, budget 96 MB; text masks 451 (1.5 MB; since last: 19318 reused, 0 made of which 0 rotated 0 outlined in 0 ms, 0 turns), blobs 18 + 0, glyphs 0
+wall     90 s,  12.3% done: private 539 MB, working set 485 MB (peak 490 MB)
+library: gpu cache (pfd-1's thread): 526 resources 24.0 MB, 12.2 MB purgeable, budget 96 MB; text masks 499 (2.4 MB; since last: 20630 reused, 55 made of which 0 rotated 0 outlined in 39 ms, 0 turns), blobs 82 + 11, glyphs 0
+library: gpu cache (isislegacy's thread): 594 resources 6.5 MB, 0.5 MB purgeable, budget 96 MB; text masks 585 (1.8 MB; since last: 35304 reused, 12 made of which 12 rotated 0 outlined in 2 ms, 0 turns), blobs 1 + 0, glyphs 0
+library: pfd-1 per frame: total 2.029 ms | draw_horizon 0.275 draw_fixed_center 0.055 masks 0.011 draw_heading 0.156 draw_alt 0.108 draw_speed 0.066 draw_speed_offtape 0.016 draw_ls 0.009 draw_heading_offtape 0.114 draw_fixed_upper 0.072 draw_warnings 0.006 draw_vsi 0.122 draw_selected 0.122 draw_alt_offtape 0.148 draw_linear_dev 0.003 draw_baro 0.017 draw_mach 0.000 draw_fma 0.098 draw_lower 0.088 draw_trim 0.545
+wall    100 s,  13.5% done: private 542 MB, working set 489 MB (peak 490 MB)
+flight    3.0 min (replay t  791.8 s) thread 3: nd-2 30.08 ms (max 80.6, 900 draws) isislegacy 17.16 ms (max 44.8, 900 draws)
+wall    110 s,  14.6% done: private 550 MB, working set 478 MB (peak 493 MB)
+library: gpu cache (fcu's thread): 483 resources 12.6 MB, 1.7 MB purgeable, budget 96 MB; text masks 451 (1.5 MB; since last: 19200 reused, 0 made of which 0 rotated 0 outlined in 0 ms, 0 turns), blobs 18 + 0, glyphs 0
+library: gpu cache (sd's thread): 1245 resources 22.9 MB, 13.2 MB purgeable, budget 96 MB; text masks 652 (2.8 MB; since last: 63408 reused, 132 made of which 2 rotated 0 outlined in 25 ms, 0 turns), blobs 0 + 0, glyphs 0
+wall    120 s,  15.8% done: private 565 MB, working set 445 MB (peak 493 MB)
+flight    3.0 min (replay t  791.8 s) thread 2: nd-1 35.49 ms (max 82.9, 900 draws) fcu 15.72 ms (max 124.0, 900 draws)
+library: gpu cache (isislegacy's thread): 957 resources 7.4 MB, 0.5 MB purgeable, budget 96 MB; text masks 946 (2.8 MB; since last: 36239 reused, 361 made of which 358 rotated 0 outlined in 131 ms, 0 turns), blobs 1 + 0, glyphs 0
+library: ewd per frame: total 0.454 ms | wd 0.099 engines 0.355
+library: gpu cache (pfd-1's thread): 628 resources 29.8 MB, 17.7 MB purgeable, budget 96 MB; text masks 598 (2.7 MB; since last: 23053 reused, 99 made of which 2 rotated 0 outlined in 49 ms, 0 turns), blobs 117 + 11, glyphs 0
+wall    130 s,  16.9% done: private 564 MB, working set 440 MB (peak 493 MB)
+flight    2.0 min (replay t  527.8 s) thread 1: pfd-2 42.17 ms (max 120.3, 1200 draws) sd 24.66 ms (max 71.6, 900 draws)
+wall    140 s,  18.0% done: private 569 MB, working set 444 MB (peak 493 MB)
+library: gpu cache (fcu's thread): 488 resources 12.6 MB, 1.7 MB purgeable, budget 96 MB; text masks 454 (1.5 MB; since last: 19197 reused, 3 made of which 0 rotated 0 outlined in 1 ms, 0 turns), blobs 18 + 0, glyphs 0
+wall    150 s,  19.1% done: private 569 MB, working set 447 MB (peak 493 MB)
+flight    4.0 min (replay t 1055.8 s) thread 3: nd-2 31.36 ms (max 92.3, 900 draws) isislegacy 18.61 ms (max 63.8, 900 draws)
+library: gpu cache (isislegacy's thread): 1069 resources 7.7 MB, 0.5 MB purgeable, budget 96 MB; text masks 1058 (3.1 MB; since last: 36488 reused, 112 made of which 105 rotated 0 outlined in 39 ms, 0 turns), blobs 1 + 0, glyphs 0
+library: pfd-2 per frame: total 1.712 ms | draw_horizon 0.220 draw_fixed_center 0.083 masks 0.011 draw_heading 0.131 draw_alt 0.083 draw_speed 0.081 draw_speed_offtape 0.015 draw_ls 0.010 draw_heading_offtape 0.085 draw_fixed_upper 0.072 draw_warnings 0.006 draw_vsi 0.089 draw_selected 0.042 draw_alt_offtape 0.089 draw_linear_dev 0.003 draw_baro 0.016 draw_mach 0.000 draw_fma 0.102 draw_lower 0.067 draw_trim 0.506
+library: gpu cache (pfd-2's thread): 1493 resources 23.4 MB, 12.2 MB purgeable, budget 96 MB; text masks 683 (2.9 MB; since last: 61497 reused, 31 made of which 2 rotated 0 outlined in 6 ms, 0 turns), blobs 0 + 0, glyphs 0
+wall    160 s,  20.2% done: private 570 MB, working set 438 MB (peak 493 MB)
+wall    171 s,  21.3% done: private 574 MB, working set 422 MB (peak 493 MB)
+flight    2.0 min (replay t  527.8 s) thread 0: pfd-1 46.47 ms (max 139.4, 1200 draws) ewd 37.78 ms (max 100.4, 900 draws) snd 12.16 ms (max 154.1, 900 draws)
+flight    4.0 min (replay t 1055.8 s) thread 2: nd-1 37.76 ms (max 118.3, 900 draws) fcu 16.08 ms (max 71.0, 900 draws)
+library: gpu cache (pfd-1's thread): 647 resources 25.8 MB, 13.7 MB purgeable, budget 96 MB; text masks 617 (2.7 MB; since last: 21881 reused, 19 made of which 2 rotated 0 outlined in 3 ms, 0 turns), blobs 117 + 11, glyphs 0
+library: gpu cache (fcu's thread): 495 resources 12.6 MB, 1.7 MB purgeable, budget 96 MB; text masks 461 (1.5 MB; since last: 19193 reused, 7 made of which 0 rotated 0 outlined in 3 ms, 0 turns), blobs 18 + 0, glyphs 0
+wall    181 s,  22.4% done: private 577 MB, working set 402 MB (peak 493 MB)
+library: gpu cache (isislegacy's thread): 1216 resources 8.2 MB, 0.5 MB purgeable, budget 96 MB; text masks 1205 (3.6 MB; since last: 35945 reused, 147 made of which 55 rotated 0 outlined in 55 ms, 0 turns), blobs 1 + 0, glyphs 0
+wall    191 s,  23.6% done: private 578 MB, working set 389 MB (peak 493 MB)
+flight    5.0 min (replay t 1319.8 s) thread 3: nd-2 32.14 ms (max 82.4, 900 draws) isislegacy 18.24 ms (max 52.8, 900 draws)
+library: gpu cache (pfd-2's thread): 1531 resources 23.5 MB, 12.2 MB purgeable, budget 96 MB; text masks 720 (2.9 MB; since last: 60445 reused, 37 made of which 7 rotated 0 outlined in 6 ms, 0 turns), blobs 0 + 0, glyphs 0
+library: pfd-1 per frame: total 1.685 ms | draw_horizon 0.219 draw_fixed_center 0.081 masks 0.011 draw_heading 0.115 draw_alt 0.081 draw_speed 0.063 draw_speed_offtape 0.015 draw_ls 0.010 draw_heading_offtape 0.089 draw_fixed_upper 0.067 draw_warnings 0.006 draw_vsi 0.091 draw_selected 0.060 draw_alt_offtape 0.083 draw_linear_dev 0.003 draw_baro 0.015 draw_mach 0.000 draw_fma 0.110 draw_lower 0.067 draw_trim 0.500
+wall    201 s,  24.7% done: private 581 MB, working set 377 MB (peak 493 MB)
+flight    3.0 min (replay t  791.8 s) thread 1: pfd-2 42.97 ms (max 135.1, 1200 draws) sd 19.92 ms (max 73.5, 900 draws)
+library: gpu cache (fcu's thread): 572 resources 12.9 MB, 1.7 MB purgeable, budget 96 MB; text masks 538 (1.9 MB; since last: 18813 reused, 77 made of which 0 rotated 0 outlined in 41 ms, 0 turns), blobs 18 + 0, glyphs 0
+wall    211 s,  25.8% done: private 588 MB, working set 360 MB (peak 493 MB)
+library: gpu cache (isislegacy's thread): 2097 resources 11.5 MB, 0.5 MB purgeable, budget 96 MB; text masks 2085 (6.9 MB; since last: 34200 reused, 880 made of which 300 rotated 0 outlined in 346 ms, 0 turns), blobs 1 + 0, glyphs 0
+library: gpu cache (pfd-1's thread): 661 resources 25.8 MB, 13.7 MB purgeable, budget 96 MB; text masks 631 (2.8 MB; since last: 22443 reused, 14 made of which 0 rotated 0 outlined in 2 ms, 0 turns), blobs 117 + 11, glyphs 0
+wall    221 s,  26.9% done: private 625 MB, working set 390 MB (peak 493 MB)
+flight    5.0 min (replay t 1319.8 s) thread 2: nd-1 36.79 ms (max 89.3, 900 draws) fcu 15.99 ms (max 112.1, 900 draws)
+library: pfd-2 per frame: total 1.657 ms | draw_horizon 0.240 draw_fixed_center 0.066 masks 0.011 draw_heading 0.134 draw_alt 0.085 draw_speed 0.067 draw_speed_offtape 0.015 draw_ls 0.010 draw_heading_offtape 0.091 draw_fixed_upper 0.066 draw_warnings 0.006 draw_vsi 0.071 draw_selected 0.018 draw_alt_offtape 0.085 draw_linear_dev 0.003 draw_baro 0.016 draw_mach 0.000 draw_fma 0.082 draw_lower 0.077 draw_trim 0.514
+wall    231 s,  28.1% done: private 619 MB, working set 381 MB (peak 493 MB)
+library: gpu cache (sd's thread): 2251 resources 37.8 MB, 13.3 MB purgeable, budget 96 MB; text masks 919 (3.4 MB; since last: 63783 reused, 199 made of which 59 rotated 1 outlined in 47 ms, 0 turns), blobs 0 + 0, glyphs 0
+library: gpu cache (fcu's thread): 1049 resources 15.1 MB, 1.7 MB purgeable, budget 96 MB; text masks 1015 (4.1 MB; since last: 18723 reused, 477 made of which 0 rotated 0 outlined in 150 ms, 0 turns), blobs 18 + 0, glyphs 0
+wall    241 s,  29.2% done: private 632 MB, working set 398 MB (peak 493 MB)
+flight    6.0 min (replay t 1583.8 s) thread 3: nd-2 30.02 ms (max 83.5, 900 draws) isislegacy 18.94 ms (max 59.9, 900 draws)
+library: gpu cache (isislegacy's thread): 4692 resources 20.4 MB, 7.3 MB purgeable, budget 96 MB; text masks 2568 (9.1 MB; since last: 34884 reused, 2637 made of which 2365 rotated 0 outlined in 793 ms, 2 turns), blobs 1 + 0, glyphs 0
+wall    251 s,  30.3% done: private 635 MB, working set 402 MB (peak 493 MB)
+library: gpu cache (pfd-1's thread): 666 resources 25.9 MB, 13.7 MB purgeable, budget 96 MB; text masks 636 (2.8 MB; since last: 22075 reused, 5 made of which 4 rotated 0 outlined in 2 ms, 0 turns), blobs 117 + 13, glyphs 0
+wall    261 s,  31.4% done: private 666 MB, working set 433 MB (peak 493 MB)
+library: ewd per frame: total 0.381 ms | wd 0.084 engines 0.297
+wall    271 s,  32.5% done: private 668 MB, working set 435 MB (peak 493 MB)
+flight    6.0 min (replay t 1583.8 s) thread 2: nd-1 36.92 ms (max 80.5, 900 draws) fcu 15.79 ms (max 117.2, 900 draws)
+flight    3.0 min (replay t  791.8 s) thread 0: pfd-1 45.41 ms (max 81.0, 1200 draws) ewd 34.43 ms (max 92.0, 900 draws) snd 14.91 ms (max 51.2, 900 draws)
+library: gpu cache (fcu's thread): 1188 resources 15.4 MB, 1.7 MB purgeable, budget 96 MB; text masks 1154 (4.4 MB; since last: 20861 reused, 139 made of which 0 rotated 0 outlined in 48 ms, 0 turns), blobs 20 + 0, glyphs 0
+library: gpu cache (isislegacy's thread): 2818 resources 13.6 MB, 0.5 MB purgeable, budget 96 MB; text masks 2806 (9.2 MB; since last: 35833 reused, 1759 made of which 1462 rotated 0 outlined in 618 ms, 1 turns), blobs 1 + 0, glyphs 0
+wall    281 s,  33.5% done: private 669 MB, working set 435 MB (peak 493 MB)
+flight    4.0 min (replay t 1055.8 s) thread 1: pfd-2 43.96 ms (max 93.9, 1200 draws) sd 26.75 ms (max 574.3, 900 draws)
+flight    7.0 min (replay t 1847.8 s) thread 3: nd-2 32.35 ms (max 82.9, 900 draws) isislegacy 19.38 ms (max 92.7, 900 draws)
+library: gpu cache (pfd-2's thread): 3084 resources 44.9 MB, 16.3 MB purgeable, budget 96 MB; text masks 1289 (5.2 MB; since last: 68225 reused, 370 made of which 8 rotated 0 outlined in 104 ms, 0 turns), blobs 0 + 0, glyphs 0
+wall    291 s,  34.6% done: private 694 MB, working set 452 MB (peak 493 MB)
+library: gpu cache (pfd-1's thread): 774 resources 50.2 MB, 37.7 MB purgeable, budget 96 MB; text masks 734 (3.0 MB; since last: 21983 reused, 98 made of which 47 rotated 1 outlined in 45 ms, 0 turns), blobs 239 + 16, glyphs 0
+library: pfd-1 per frame: total 1.652 ms | draw_horizon 0.260 draw_fixed_center 0.053 masks 0.011 draw_heading 0.144 draw_alt 0.089 draw_speed 0.069 draw_speed_offtape 0.015 draw_ls 0.010 draw_heading_offtape 0.080 draw_fixed_upper 0.067 draw_warnings 0.005 draw_vsi 0.076 draw_selected 0.019 draw_alt_offtape 0.080 draw_linear_dev 0.003 draw_baro 0.015 draw_mach 0.000 draw_fma 0.080 draw_lower 0.065 draw_trim 0.509
+wall    301 s,  35.7% done: private 672 MB, working set 430 MB (peak 493 MB)
+library: pfd-2 per frame: total 1.799 ms | draw_horizon 0.223 draw_fixed_center 0.062 masks 0.011 draw_heading 0.139 draw_alt 0.072 draw_speed 0.065 draw_speed_offtape 0.015 draw_ls 0.013 draw_heading_offtape 0.080 draw_fixed_upper 0.068 draw_warnings 0.006 draw_vsi 0.071 draw_selected 0.037 draw_alt_offtape 0.088 draw_linear_dev 0.003 draw_baro 0.016 draw_mach 0.000 draw_fma 0.103 draw_lower 0.140 draw_trim 0.586
+library: gpu cache (isislegacy's thread): 3410 resources 15.2 MB, 0.5 MB purgeable, budget 96 MB; text masks 3399 (10.8 MB; since last: 35721 reused, 593 made of which 364 rotated 0 outlined in 194 ms, 0 turns), blobs 1 + 0, glyphs 0
+library: gpu cache (fcu's thread): 1329 resources 15.8 MB, 1.7 MB purgeable, budget 96 MB; text masks 1295 (4.8 MB; since last: 20451 reused, 141 made of which 0 rotated 0 outlined in 42 ms, 0 turns), blobs 22 + 0, glyphs 0
+wall    311 s,  36.7% done: private 673 MB, working set 435 MB (peak 493 MB)
+wall    321 s,  37.8% done: private 677 MB, working set 438 MB (peak 493 MB)
+flight    7.0 min (replay t 1847.8 s) thread 2: nd-1 38.95 ms (max 110.6, 900 draws) fcu 16.59 ms (max 106.6, 900 draws)
+library: gpu cache (pfd-2's thread): 3165 resources 45.1 MB, 16.3 MB purgeable, budget 96 MB; text masks 1325 (5.2 MB; since last: 68518 reused, 36 made of which 1 rotated 0 outlined in 7 ms, 0 turns), blobs 0 + 0, glyphs 0
+wall    331 s,  38.9% done: private 677 MB, working set 437 MB (peak 493 MB)
+flight    8.0 min (replay t 2111.8 s) thread 3: nd-2 31.13 ms (max 100.6, 900 draws) isislegacy 20.65 ms (max 49.8, 900 draws)
+library: gpu cache (pfd-1's thread): 1079 resources 40.4 MB, 13.7 MB purgeable, budget 96 MB; text masks 1037 (4.4 MB; since last: 23099 reused, 303 made of which 18 rotated 0 outlined in 82 ms, 0 turns), blobs 537 + 22, glyphs 0
+library: gpu cache (isislegacy's thread): 3686 resources 15.9 MB, 0.5 MB purgeable, budget 96 MB; text masks 3675 (11.6 MB; since last: 35886 reused, 276 made of which 228 rotated 0 outlined in 138 ms, 0 turns), blobs 1 + 0, glyphs 0
+library: gpu cache (fcu's thread): 1452 resources 16.2 MB, 1.7 MB purgeable, budget 96 MB; text masks 1418 (5.2 MB; since last: 18513 reused, 123 made of which 0 rotated 0 outlined in 42 ms, 0 turns), blobs 22 + 0, glyphs 0
+wall    341 s,  40.0% done: private 677 MB, working set 432 MB (peak 493 MB)
+wall    351 s,  41.1% done: private 697 MB, working set 445 MB (peak 493 MB)
+flight    5.0 min (replay t 1319.8 s) thread 1: pfd-2 46.73 ms (max 294.3, 1200 draws) sd 24.06 ms (max 78.4, 900 draws)
+wall    361 s,  42.0% done: private 699 MB, working set 438 MB (peak 493 MB)
+library: gpu cache (isislegacy's thread): 3702 resources 15.9 MB, 0.5 MB purgeable, budget 96 MB; text masks 3691 (11.6 MB; since last: 35984 reused, 16 made of which 16 rotated 0 outlined in 3 ms, 0 turns), blobs 1 + 0, glyphs 0
+wall    371 s,  43.0% done: private 704 MB, working set 436 MB (peak 493 MB)
+flight    8.0 min (replay t 2111.8 s) thread 2: nd-1 40.39 ms (max 86.8, 900 draws) fcu 16.30 ms (max 118.7, 900 draws)
+flight    4.0 min (replay t 1055.8 s) thread 0: pfd-1 48.00 ms (max 94.6, 1200 draws) ewd 34.51 ms (max 81.7, 900 draws) snd 16.62 ms (max 47.4, 900 draws)
+library: gpu cache (fcu's thread): 1486 resources 16.3 MB, 1.7 MB purgeable, budget 96 MB; text masks 1452 (5.3 MB; since last: 18566 reused, 34 made of which 0 rotated 0 outlined in 10 ms, 0 turns), blobs 23 + 0, glyphs 0
+library: gpu cache (sd's thread): 4586 resources 57.0 MB, 24.2 MB purgeable, budget 96 MB; text masks 1780 (6.8 MB; since last: 69114 reused, 455 made of which 267 rotated 1 outlined in 182 ms, 0 turns), blobs 0 + 0, glyphs 0
+library: gpu cache (pfd-1's thread): 1203 resources 41.2 MB, 13.7 MB purgeable, budget 96 MB; text masks 1158 (5.0 MB; since last: 25197 reused, 121 made of which 6 rotated 0 outlined in 39 ms, 0 turns), blobs 660 + 34, glyphs 0
+wall    381 s,  43.9% done: private 707 MB, working set 424 MB (peak 493 MB)
+flight    9.0 min (replay t 2375.8 s) thread 3: nd-2 33.23 ms (max 87.9, 900 draws) isislegacy 20.87 ms (max 71.5, 900 draws)
+library: pfd-2 per frame: total 1.716 ms | draw_horizon 0.409 draw_fixed_center 0.098 masks 0.011 draw_heading 0.138 draw_alt 0.092 draw_speed 0.131 draw_speed_offtape 0.016 draw_ls 0.012 draw_heading_offtape 0.070 draw_fixed_upper 0.065 draw_warnings 0.012 draw_vsi 0.094 draw_selected 0.022 draw_alt_offtape 0.112 draw_linear_dev 0.003 draw_baro 0.024 draw_mach 0.000 draw_fma 0.098 draw_lower 0.135 draw_trim 0.173
+wall    391 s,  44.9% done: private 735 MB, working set 453 MB (peak 493 MB)
+library: gpu cache (isislegacy's thread): 3728 resources 16.0 MB, 0.5 MB purgeable, budget 96 MB; text masks 3717 (11.7 MB; since last: 35974 reused, 26 made of which 26 rotated 0 outlined in 19 ms, 0 turns), blobs 1 + 0, glyphs 0
+wall    401 s,  45.8% done: private 736 MB, working set 454 MB (peak 493 MB)
+library: pfd-1 per frame: total 1.723 ms | draw_horizon 0.201 draw_fixed_center 0.060 masks 0.010 draw_heading 0.126 draw_alt 0.075 draw_speed 0.065 draw_speed_offtape 0.015 draw_ls 0.012 draw_heading_offtape 0.077 draw_fixed_upper 0.064 draw_warnings 0.005 draw_vsi 0.081 draw_selected 0.028 draw_alt_offtape 0.078 draw_linear_dev 0.003 draw_baro 0.015 draw_mach 0.000 draw_fma 0.090 draw_lower 0.140 draw_trim 0.575
+library: ewd per frame: total 0.632 ms | wd 0.073 engines 0.559
+library: gpu cache (fcu's thread): 1486 resources 16.3 MB, 1.7 MB purgeable, budget 96 MB; text masks 1452 (5.3 MB; since last: 18600 reused, 0 made of which 0 rotated 0 outlined in 0 ms, 0 turns), blobs 23 + 0, glyphs 0
+wall    411 s,  46.8% done: private 713 MB, working set 431 MB (peak 493 MB)
+library: gpu cache (pfd-1's thread): 1225 resources 41.2 MB, 13.7 MB purgeable, budget 96 MB; text masks 1181 (5.0 MB; since last: 25352 reused, 23 made of which 0 rotated 0 outlined in 4 ms, 0 turns), blobs 666 + 41, glyphs 0
+wall    421 s,  47.7% done: private 715 MB, working set 432 MB (peak 493 MB)
+flight    9.0 min (replay t 2375.8 s) thread 2: nd-1 43.04 ms (max 96.6, 900 draws) fcu 16.16 ms (max 51.4, 900 draws)
+wall    431 s,  48.6% done: private 719 MB, working set 434 MB (peak 493 MB)
+flight   10.0 min (replay t 2639.8 s) thread 3: nd-2 34.97 ms (max 71.9, 900 draws) isislegacy 21.45 ms (max 61.9, 900 draws)
+library: gpu cache (isislegacy's thread): 3731 resources 16.0 MB, 0.5 MB purgeable, budget 96 MB; text masks 3720 (11.7 MB; since last: 35997 reused, 3 made of which 0 rotated 0 outlined in 1 ms, 0 turns), blobs 1 + 0, glyphs 0
+library: gpu cache (sd's thread): 6127 resources 62.9 MB, 24.2 MB purgeable, budget 96 MB; text masks 2253 (8.6 MB; since last: 71417 reused, 473 made of which 155 rotated 1 outlined in 151 ms, 1 turns), blobs 0 + 0, glyphs 0
+wall    441 s,  49.6% done: private 721 MB, working set 436 MB (peak 493 MB)
+library: gpu cache (fcu's thread): 1486 resources 16.3 MB, 1.7 MB purgeable, budget 96 MB; text masks 1452 (5.3 MB; since last: 18600 reused, 0 made of which 0 rotated 0 outlined in 0 ms, 0 turns), blobs 23 + 0, glyphs 0
+wall    451 s,  50.5% done: private 724 MB, working set 433 MB (peak 493 MB)
+wall    461 s,  51.4% done: private 725 MB, working set 427 MB (peak 493 MB)
+flight    6.0 min (replay t 1583.8 s) thread 1: pfd-2 69.63 ms (max 99.5, 1200 draws) sd 26.40 ms (max 54.1, 900 draws)
+library: gpu cache (pfd-1's thread): 1384 resources 41.6 MB, 14.7 MB purgeable, budget 96 MB; text masks 1338 (5.6 MB; since last: 24558 reused, 157 made of which 92 rotated 1 outlined in 121 ms, 0 turns), blobs 746 + 42, glyphs 0
+library: gpu cache (isislegacy's thread): 3753 resources 16.1 MB, 0.5 MB purgeable, budget 96 MB; text masks 3742 (11.7 MB; since last: 37419 reused, 22 made of which 12 rotated 0 outlined in 4 ms, 0 turns), blobs 1 + 0, glyphs 0
+wall    471 s,  52.4% done: private 728 MB, working set 420 MB (peak 493 MB)
+wall    481 s,  53.2% done: private 741 MB, working set 424 MB (peak 493 MB)
+flight   10.0 min (replay t 2639.8 s) thread 2: nd-1 44.75 ms (max 102.4, 900 draws) fcu 17.88 ms (max 58.4, 900 draws)
+flight   11.0 min (replay t 2903.8 s) thread 3: nd-2 37.36 ms (max 88.7, 900 draws) isislegacy 22.67 ms (max 62.6, 900 draws)
+library: gpu cache (fcu's thread): 1487 resources 16.3 MB, 1.7 MB purgeable, budget 96 MB; text masks 1453 (5.3 MB; since last: 18599 reused, 1 made of which 0 rotated 0 outlined in 0 ms, 0 turns), blobs 23 + 0, glyphs 0
+wall    492 s,  54.0% done: private 744 MB, working set 410 MB (peak 493 MB)
+flight    5.0 min (replay t 1319.8 s) thread 0: pfd-1 52.76 ms (max 300.2, 1200 draws) ewd 41.29 ms (max 80.7, 900 draws) snd 17.74 ms (max 48.1, 900 draws)
+library: pfd-2 per frame: total 1.458 ms | draw_horizon 0.190 draw_fixed_center 0.165 masks 0.011 draw_heading 0.146 draw_alt 0.105 draw_speed 0.132 draw_speed_offtape 0.017 draw_ls 0.009 draw_heading_offtape 0.052 draw_fixed_upper 0.064 draw_warnings 0.006 draw_vsi 0.092 draw_selected 0.058 draw_alt_offtape 0.146 draw_linear_dev 0.003 draw_baro 0.010 draw_mach 0.019 draw_fma 0.112 draw_lower 0.113 draw_trim 0.008
+library: gpu cache (pfd-2's thread): 6589 resources 64.7 MB, 24.1 MB purgeable, budget 96 MB; text masks 2411 (9.2 MB; since last: 71247 reused, 158 made of which 0 rotated 0 outlined in 75 ms, 0 turns), blobs 0 + 0, glyphs 0
+wall    502 s,  54.9% done: private 744 MB, working set 403 MB (peak 493 MB)
+library: gpu cache (isislegacy's thread): 3918 resources 16.5 MB, 0.5 MB purgeable, budget 96 MB; text masks 3906 (12.2 MB; since last: 36015 reused, 164 made of which 144 rotated 0 outlined in 77 ms, 0 turns), blobs 1 + 0, glyphs 0
+wall    512 s,  55.7% done: private 746 MB, working set 400 MB (peak 493 MB)
+wall    522 s,  56.5% done: private 749 MB, working set 404 MB (peak 493 MB)
+library: gpu cache (fcu's thread): 1520 resources 16.4 MB, 1.7 MB purgeable, budget 96 MB; text masks 1486 (5.4 MB; since last: 19018 reused, 33 made of which 0 rotated 0 outlined in 5 ms, 0 turns), blobs 25 + 0, glyphs 0
+library: gpu cache (pfd-1's thread): 1738 resources 54.9 MB, 26.7 MB purgeable, budget 96 MB; text masks 1688 (6.8 MB; since last: 25055 reused, 350 made of which 201 rotated 0 outlined in 137 ms, 0 turns), blobs 1117 + 44, glyphs 0
+library: pfd-1 per frame: total 1.808 ms | draw_horizon 0.443 draw_fixed_center 0.095 masks 0.011 draw_heading 0.151 draw_alt 0.079 draw_speed 0.155 draw_speed_offtape 0.016 draw_ls 0.012 draw_heading_offtape 0.070 draw_fixed_upper 0.066 draw_warnings 0.017 draw_vsi 0.081 draw_selected 0.046 draw_alt_offtape 0.104 draw_linear_dev 0.003 draw_baro 0.015 draw_mach 0.000 draw_fma 0.116 draw_lower 0.153 draw_trim 0.176
+wall    532 s,  57.4% done: private 750 MB, working set 406 MB (peak 493 MB)
+wall    542 s,  58.3% done: private 767 MB, working set 438 MB (peak 493 MB)
+flight   11.0 min (replay t 2903.8 s) thread 2: nd-1 48.13 ms (max 89.6, 900 draws) fcu 18.19 ms (max 52.4, 900 draws)
+flight   12.0 min (replay t 3167.8 s) thread 3: nd-2 39.27 ms (max 101.9, 900 draws) isislegacy 23.75 ms (max 81.1, 900 draws)
+library: gpu cache (isislegacy's thread): 4060 resources 16.9 MB, 0.5 MB purgeable, budget 96 MB; text masks 4049 (12.6 MB; since last: 36543 reused, 143 made of which 6 rotated 0 outlined in 82 ms, 0 turns), blobs 1 + 0, glyphs 0
+wall    552 s,  59.1% done: private 746 MB, working set 417 MB (peak 493 MB)
+library: gpu cache (pfd-2's thread): 3667 resources 55.2 MB, 24.1 MB purgeable, budget 96 MB; text masks 2565 (9.9 MB; since last: 71537 reused, 154 made of which 0 rotated 0 outlined in 137 ms, 0 turns), blobs 0 + 0, glyphs 0
+library: gpu cache (fcu's thread): 1525 resources 16.4 MB, 1.7 MB purgeable, budget 96 MB; text masks 1491 (5.5 MB; since last: 18429 reused, 5 made of which 0 rotated 0 outlined in 12 ms, 0 turns), blobs 25 + 0, glyphs 0
+wall    562 s,  60.0% done: private 746 MB, working set 417 MB (peak 493 MB)
+wall    572 s,  60.9% done: private 747 MB, working set 419 MB (peak 493 MB)
+flight    7.0 min (replay t 1847.8 s) thread 1: pfd-2 70.42 ms (max 119.9, 1200 draws) sd 23.31 ms (max 62.2, 900 draws)
+library: ewd per frame: total 0.849 ms | wd 0.122 engines 0.727
+library: gpu cache (pfd-1's thread): 2045 resources 56.0 MB, 26.7 MB purgeable, budget 96 MB; text masks 1994 (8.0 MB; since last: 24219 reused, 306 made of which 123 rotated 1 outlined in 148 ms, 1 turns), blobs 1375 + 44, glyphs 0
+library: gpu cache (isislegacy's thread): 4211 resources 17.4 MB, 0.5 MB purgeable, budget 96 MB; text masks 4199 (13.1 MB; since last: 35961 reused, 150 made of which 0 rotated 0 outlined in 102 ms, 0 turns), blobs 1 + 0, glyphs 0
+wall    582 s,  61.8% done: private 749 MB, working set 420 MB (peak 493 MB)
+wall    592 s,  62.6% done: private 749 MB, working set 417 MB (peak 493 MB)
+flight   12.0 min (replay t 3167.8 s) thread 2: nd-1 46.98 ms (max 95.6, 900 draws) fcu 17.22 ms (max 52.6, 900 draws)
+flight   13.0 min (replay t 3431.8 s) thread 3: nd-2 37.11 ms (max 91.7, 900 draws) isislegacy 24.57 ms (max 66.2, 900 draws)
+library: pfd-2 per frame: total 1.330 ms | draw_horizon 0.134 draw_fixed_center 0.143 masks 0.010 draw_heading 0.137 draw_alt 0.102 draw_speed 0.109 draw_speed_offtape 0.017 draw_ls 0.008 draw_heading_offtape 0.051 draw_fixed_upper 0.064 draw_warnings 0.005 draw_vsi 0.076 draw_selected 0.021 draw_alt_offtape 0.105 draw_linear_dev 0.003 draw_baro 0.010 draw_mach 0.157 draw_fma 0.113 draw_lower 0.057 draw_trim 0.008
+library: gpu cache (fcu's thread): 1533 resources 16.5 MB, 1.7 MB purgeable, budget 96 MB; text masks 1499 (5.5 MB; since last: 19310 reused, 8 made of which 0 rotated 0 outlined in 1 ms, 0 turns), blobs 27 + 0, glyphs 0
+wall    602 s,  63.5% done: private 747 MB, working set 410 MB (peak 493 MB)
+wall    612 s,  64.4% done: private 747 MB, working set 408 MB (peak 493 MB)
+library: gpu cache (sd's thread): 4527 resources 58.8 MB, 24.1 MB purgeable, budget 96 MB; text masks 2670 (10.4 MB; since last: 70698 reused, 105 made of which 0 rotated 0 outlined in 85 ms, 0 turns), blobs 0 + 0, glyphs 0
+library: gpu cache (isislegacy's thread): 4492 resources 18.5 MB, 0.5 MB purgeable, budget 96 MB; text masks 4480 (14.2 MB; since last: 35522 reused, 281 made of which 10 rotated 0 outlined in 226 ms, 0 turns), blobs 1 + 0, glyphs 0
+wall    622 s,  65.3% done: private 749 MB, working set 408 MB (peak 493 MB)
+wall    632 s,  66.2% done: private 773 MB, working set 434 MB (peak 493 MB)
+flight    6.0 min (replay t 1583.8 s) thread 0: pfd-1 76.07 ms (max 131.2, 1200 draws) ewd 41.78 ms (max 79.2, 900 draws) snd 16.08 ms (max 49.8, 900 draws)
+library: gpu cache (pfd-1's thread): 2208 resources 55.6 MB, 25.6 MB purgeable, budget 96 MB; text masks 2157 (8.6 MB; since last: 23713 reused, 163 made of which 0 rotated 0 outlined in 45 ms, 0 turns), blobs 1591 + 44, glyphs 0
+library: gpu cache (fcu's thread): 1552 resources 16.5 MB, 1.7 MB purgeable, budget 96 MB; text masks 1518 (5.5 MB; since last: 19570 reused, 19 made of which 0 rotated 0 outlined in 7 ms, 0 turns), blobs 29 + 0, glyphs 0
+wall    642 s,  67.1% done: private 742 MB, working set 416 MB (peak 493 MB)
+wall    652 s,  68.0% done: private 743 MB, working set 418 MB (peak 493 MB)
+flight   14.0 min (replay t 3695.8 s) thread 3: nd-2 36.79 ms (max 92.5, 900 draws) isislegacy 25.27 ms (max 76.5, 900 draws)
+flight   13.0 min (replay t 3431.8 s) thread 2: nd-1 47.29 ms (max 91.2, 900 draws) fcu 16.86 ms (max 49.5, 900 draws)
+library: gpu cache (isislegacy's thread): 2975 resources 13.8 MB, 0.5 MB purgeable, budget 96 MB; text masks 2963 (9.4 MB; since last: 35323 reused, 411 made of which 5 rotated 0 outlined in 340 ms, 1 turns), blobs 1 + 0, glyphs 0
+wall    662 s,  68.8% done: private 744 MB, working set 419 MB (peak 493 MB)
+flight    8.0 min (replay t 2111.8 s) thread 1: pfd-2 65.68 ms (max 126.1, 1200 draws) sd 15.56 ms (max 52.0, 900 draws)
+library: gpu cache (pfd-2's thread): 4737 resources 59.6 MB, 24.1 MB purgeable, budget 96 MB; text masks 2716 (10.6 MB; since last: 70318 reused, 46 made of which 0 rotated 0 outlined in 31 ms, 0 turns), blobs 0 + 0, glyphs 0
+wall    672 s,  69.7% done: private 745 MB, working set 420 MB (peak 493 MB)
+library: pfd-1 per frame: total 1.408 ms | draw_horizon 0.187 draw_fixed_center 0.160 masks 0.010 draw_heading 0.130 draw_alt 0.119 draw_speed 0.133 draw_speed_offtape 0.016 draw_ls 0.008 draw_heading_offtape 0.050 draw_fixed_upper 0.063 draw_warnings 0.005 draw_vsi 0.093 draw_selected 0.058 draw_alt_offtape 0.087 draw_linear_dev 0.002 draw_baro 0.016 draw_mach 0.033 draw_fma 0.113 draw_lower 0.119 draw_trim 0.007
+library: gpu cache (fcu's thread): 1569 resources 16.6 MB, 1.7 MB purgeable, budget 96 MB; text masks 1535 (5.6 MB; since last: 19183 reused, 17 made of which 0 rotated 0 outlined in 4 ms, 0 turns), blobs 30 + 0, glyphs 0
+wall    682 s,  70.6% done: private 745 MB, working set 421 MB (peak 493 MB)
+library: pfd-2 per frame: total 1.839 ms | draw_horizon 0.133 draw_fixed_center 0.142 masks 0.011 draw_heading 0.118 draw_alt 0.067 draw_speed 0.780 draw_speed_offtape 0.018 draw_ls 0.008 draw_heading_offtape 0.056 draw_fixed_upper 0.062 draw_warnings 0.005 draw_vsi 0.071 draw_selected 0.028 draw_alt_offtape 0.122 draw_linear_dev 0.003 draw_baro 0.010 draw_mach 0.045 draw_fma 0.099 draw_lower 0.053 draw_trim 0.008
+wall    692 s,  71.5% done: private 746 MB, working set 420 MB (peak 493 MB)
+library: gpu cache (isislegacy's thread): 3046 resources 14.0 MB, 0.5 MB purgeable, budget 96 MB; text masks 3037 (9.6 MB; since last: 32700 reused, 74 made of which 3 rotated 0 outlined in 58 ms, 0 turns), blobs 1 + 0, glyphs 0
+library: gpu cache (pfd-1's thread): 2308 resources 57.0 MB, 26.6 MB purgeable, budget 96 MB; text masks 2256 (9.0 MB; since last: 23780 reused, 99 made of which 0 rotated 0 outlined in 93 ms, 0 turns), blobs 1750 + 44, glyphs 0
+wall    702 s,  72.4% done: private 746 MB, working set 415 MB (peak 493 MB)
+flight   15.0 min (replay t  145.7 s) thread 3: nd-2 37.34 ms (max 88.2, 900 draws) isislegacy 23.94 ms (max 67.7, 900 draws)
+wall    712 s,  73.2% done: private 737 MB, working set 400 MB (peak 493 MB)
+flight   14.0 min (replay t 3695.8 s) thread 2: nd-1 47.21 ms (max 97.0, 900 draws) fcu 17.39 ms (max 59.6, 900 draws)
+library: gpu cache (fcu's thread): 1594 resources 16.7 MB, 1.7 MB purgeable, budget 96 MB; text masks 1560 (5.8 MB; since last: 18603 reused, 25 made of which 0 rotated 0 outlined in 26 ms, 0 turns), blobs 30 + 0, glyphs 0
+library: gpu cache (pfd-2's thread): 4955 resources 60.2 MB, 24.2 MB purgeable, budget 96 MB; text masks 2716 (10.6 MB; since last: 70450 reused, 0 made of which 0 rotated 0 outlined in 0 ms, 0 turns), blobs 0 + 0, glyphs 0
+wall    722 s,  73.9% done: private 734 MB, working set 393 MB (peak 493 MB)
+wall    732 s,  74.5% done: private 734 MB, working set 389 MB (peak 493 MB)
+wall    742 s,  75.2% done: private 734 MB, working set 382 MB (peak 493 MB)
+library: gpu cache (pfd-1's thread): 2431 resources 56.5 MB, 25.6 MB purgeable, budget 96 MB; text masks 2362 (9.5 MB; since last: 23703 reused, 106 made of which 0 rotated 0 outlined in 59 ms, 0 turns), blobs 1915 + 44, glyphs 0
+library: gpu cache (fcu's thread): 1600 resources 16.7 MB, 1.7 MB purgeable, budget 96 MB; text masks 1566 (5.8 MB; since last: 15013 reused, 6 made of which 2 rotated 0 outlined in 3 ms, 0 turns), blobs 32 + 0, glyphs 0
+wall    752 s,  76.0% done: private 758 MB, working set 407 MB (peak 493 MB)
+flight    9.0 min (replay t 2375.8 s) thread 1: pfd-2 61.81 ms (max 133.5, 1200 draws) sd 13.02 ms (max 34.1, 900 draws)
+library: ewd per frame: total 0.799 ms | wd 0.060 engines 0.739
+wall    762 s,  76.8% done: private 734 MB, working set 383 MB (peak 493 MB)
+flight   15.0 min (replay t  145.7 s) thread 2: nd-1 35.61 ms (max 84.0, 900 draws) fcu 16.17 ms (max 49.1, 900 draws)
+flight    7.0 min (replay t 1847.8 s) thread 0: pfd-1 70.65 ms (max 115.2, 1200 draws) ewd 37.85 ms (max 67.1, 900 draws) snd 13.69 ms (max 40.0, 900 draws)
+library: gpu cache (sd's thread): 5195 resources 60.9 MB, 24.1 MB purgeable, budget 96 MB; text masks 2716 (10.6 MB; since last: 70475 reused, 0 made of which 0 rotated 0 outlined in 0 ms, 0 turns), blobs 0 + 0, glyphs 0
+library: pfd-2 per frame: total 1.676 ms | draw_horizon 0.141 draw_fixed_center 0.143 masks 0.010 draw_heading 0.117 draw_alt 0.067 draw_speed 0.679 draw_speed_offtape 0.019 draw_ls 0.008 draw_heading_offtape 0.057 draw_fixed_upper 0.061 draw_warnings 0.005 draw_vsi 0.075 draw_selected 0.028 draw_alt_offtape 0.088 draw_linear_dev 0.003 draw_baro 0.010 draw_mach 0.010 draw_fma 0.094 draw_lower 0.054 draw_trim 0.008
+wall    772 s,  77.2% done: private 699 MB, working set 366 MB (peak 493 MB)
+wall    782 s,  77.6% done: private 699 MB, working set 366 MB (peak 493 MB)
+library: gpu cache (pfd-1's thread): 2522 resources 56.9 MB, 25.6 MB purgeable, budget 96 MB; text masks 2451 (10.0 MB; since last: 23449 reused, 89 made of which 0 rotated 0 outlined in 57 ms, 0 turns), blobs 2088 + 44, glyphs 0
+wall    792 s,  78.0% done: private 698 MB, working set 365 MB (peak 493 MB)
+library: pfd-1 per frame: total 1.279 ms | draw_horizon 0.131 draw_fixed_center 0.139 masks 0.011 draw_heading 0.143 draw_alt 0.100 draw_speed 0.108 draw_speed_offtape 0.016 draw_ls 0.008 draw_heading_offtape 0.052 draw_fixed_upper 0.065 draw_warnings 0.005 draw_vsi 0.076 draw_selected 0.018 draw_alt_offtape 0.095 draw_linear_dev 0.002 draw_baro 0.010 draw_mach 0.116 draw_fma 0.120 draw_lower 0.056 draw_trim 0.008
+library: gpu cache (sd's thread): 5486 resources 61.8 MB, 24.2 MB purgeable, budget 96 MB; text masks 2735 (10.7 MB; since last: 70479 reused, 19 made of which 0 rotated 0 outlined in 3 ms, 0 turns), blobs 0 + 0, glyphs 0
+wall    802 s,  78.5% done: private 698 MB, working set 366 MB (peak 493 MB)
+wall    812 s,  78.9% done: private 699 MB, working set 368 MB (peak 493 MB)
+library: gpu cache (pfd-1's thread): 2599 resources 81.3 MB, 49.6 MB purgeable, budget 96 MB; text masks 2504 (10.2 MB; since last: 22901 reused, 53 made of which 0 rotated 0 outlined in 37 ms, 0 turns), blobs 2279 + 44, glyphs 0
+wall    822 s,  79.3% done: private 724 MB, working set 393 MB (peak 493 MB)
+flight   10.0 min (replay t 2639.8 s) thread 1: pfd-2 49.37 ms (max 92.2, 1200 draws) sd 10.82 ms (max 38.3, 900 draws)
+wall    832 s,  79.7% done: private 706 MB, working set 375 MB (peak 493 MB)
+library: pfd-2 per frame: total 1.584 ms | draw_horizon 0.140 draw_fixed_center 0.140 masks 0.010 draw_heading 0.120 draw_alt 0.073 draw_speed 0.573 draw_speed_offtape 0.031 draw_ls 0.007 draw_heading_offtape 0.057 draw_fixed_upper 0.060 draw_warnings 0.005 draw_vsi 0.076 draw_selected 0.041 draw_alt_offtape 0.085 draw_linear_dev 0.005 draw_baro 0.010 draw_mach 0.006 draw_fma 0.087 draw_lower 0.052 draw_trim 0.007
+wall    842 s,  80.2% done: private 707 MB, working set 371 MB (peak 493 MB)
+library: gpu cache (pfd-2's thread): 7141 resources 68.1 MB, 24.1 MB purgeable, budget 96 MB; text masks 2872 (11.2 MB; since last: 72750 reused, 137 made of which 0 rotated 0 outlined in 21 ms, 0 turns), blobs 0 + 0, glyphs 0
+wall    853 s,  80.6% done: private 711 MB, working set 370 MB (peak 493 MB)
+flight    8.0 min (replay t 2111.8 s) thread 0: pfd-1 52.12 ms (max 113.1, 1200 draws) ewd 20.29 ms (max 48.8, 900 draws) snd 8.33 ms (max 26.2, 900 draws)
+library: gpu cache (pfd-1's thread): 2626 resources 57.4 MB, 25.6 MB purgeable, budget 96 MB; text masks 2525 (10.3 MB; since last: 23019 reused, 21 made of which 0 rotated 0 outlined in 16 ms, 0 turns), blobs 2444 + 44, glyphs 0
+wall    863 s,  81.0% done: private 736 MB, working set 388 MB (peak 493 MB)
+wall    873 s,  81.4% done: private 711 MB, working set 356 MB (peak 493 MB)
+library: pfd-1 per frame: total 1.189 ms | draw_horizon 0.138 draw_fixed_center 0.140 masks 0.011 draw_heading 0.112 draw_alt 0.067 draw_speed 0.172 draw_speed_offtape 0.016 draw_ls 0.008 draw_heading_offtape 0.055 draw_fixed_upper 0.065 draw_warnings 0.005 draw_vsi 0.085 draw_selected 0.027 draw_alt_offtape 0.086 draw_linear_dev 0.003 draw_baro 0.010 draw_mach 0.045 draw_fma 0.086 draw_lower 0.052 draw_trim 0.008
+library: ewd per frame: total 0.732 ms | wd 0.054 engines 0.677
+wall    883 s,  81.8% done: private 713 MB, working set 354 MB (peak 493 MB)
+library: gpu cache (pfd-2's thread): 7727 resources 69.6 MB, 24.2 MB purgeable, budget 96 MB; text masks 2976 (11.4 MB; since last: 73603 reused, 104 made of which 0 rotated 0 outlined in 14 ms, 0 turns), blobs 0 + 0, glyphs 0
+library: gpu cache (pfd-1's thread): 2626 resources 57.4 MB, 25.6 MB purgeable, budget 96 MB; text masks 2525 (10.3 MB; since last: 23040 reused, 0 made of which 0 rotated 0 outlined in 0 ms, 0 turns), blobs 2611 + 44, glyphs 0
+wall    893 s,  82.3% done: private 714 MB, working set 355 MB (peak 493 MB)
+flight   11.0 min (replay t 2903.8 s) thread 1: pfd-2 51.28 ms (max 109.1, 1200 draws) sd 13.02 ms (max 38.9, 900 draws)
+wall    903 s,  82.7% done: private 717 MB, working set 358 MB (peak 493 MB)
+wall    913 s,  83.1% done: private 718 MB, working set 345 MB (peak 493 MB)
+library: pfd-2 per frame: total 1.473 ms | draw_horizon 0.139 draw_fixed_center 0.139 masks 0.010 draw_heading 0.134 draw_alt 0.074 draw_speed 0.452 draw_speed_offtape 0.016 draw_ls 0.008 draw_heading_offtape 0.054 draw_fixed_upper 0.060 draw_warnings 0.005 draw_vsi 0.079 draw_selected 0.022 draw_alt_offtape 0.085 draw_linear_dev 0.008 draw_baro 0.009 draw_mach 0.006 draw_fma 0.112 draw_lower 0.053 draw_trim 0.007
+wall    923 s,  83.5% done: private 719 MB, working set 331 MB (peak 493 MB)
+library: gpu cache (pfd-1's thread): 2674 resources 57.5 MB, 25.6 MB purgeable, budget 96 MB; text masks 2525 (10.3 MB; since last: 23040 reused, 0 made of which 0 rotated 0 outlined in 0 ms, 0 turns), blobs 2774 + 44, glyphs 0
+library: gpu cache (sd's thread): 8261 resources 71.0 MB, 24.1 MB purgeable, budget 96 MB; text masks 3087 (11.7 MB; since last: 73988 reused, 111 made of which 0 rotated 0 outlined in 16 ms, 0 turns), blobs 0 + 0, glyphs 0
+wall    933 s,  83.9% done: private 720 MB, working set 318 MB (peak 493 MB)
+wall    943 s,  84.4% done: private 721 MB, working set 305 MB (peak 493 MB)
+flight    9.0 min (replay t 2375.8 s) thread 0: pfd-1 52.11 ms (max 82.9, 1200 draws) ewd 17.33 ms (max 42.5, 900 draws) snd 9.39 ms (max 27.4, 900 draws)
+wall    953 s,  84.8% done: private 723 MB, working set 285 MB (peak 493 MB)
+library: gpu cache (pfd-1's thread): 2682 resources 57.6 MB, 25.6 MB purgeable, budget 96 MB; text masks 2525 (10.3 MB; since last: 23040 reused, 0 made of which 0 rotated 0 outlined in 0 ms, 0 turns), blobs 2935 + 44, glyphs 0
+wall    963 s,  85.2% done: private 723 MB, working set 276 MB (peak 493 MB)
+flight   12.0 min (replay t 3167.8 s) thread 1: pfd-2 51.78 ms (max 91.2, 1200 draws) sd 12.70 ms (max 33.6, 900 draws)
+library: pfd-1 per frame: total 1.179 ms | draw_horizon 0.134 draw_fixed_center 0.144 masks 0.010 draw_heading 0.114 draw_alt 0.066 draw_speed 0.207 draw_speed_offtape 0.016 draw_ls 0.008 draw_heading_offtape 0.056 draw_fixed_upper 0.065 draw_warnings 0.005 draw_vsi 0.071 draw_selected 0.028 draw_alt_offtape 0.084 draw_linear_dev 0.003 draw_baro 0.010 draw_mach 0.006 draw_fma 0.090 draw_lower 0.053 draw_trim 0.008
+library: gpu cache (pfd-2's thread): 8815 resources 72.7 MB, 24.2 MB purgeable, budget 96 MB; text masks 3168 (12.1 MB; since last: 71888 reused, 81 made of which 0 rotated 0 outlined in 44 ms, 0 turns), blobs 0 + 0, glyphs 0
+wall    973 s,  85.6% done: private 724 MB, working set 269 MB (peak 493 MB)
+wall    983 s,  86.0% done: private 724 MB, working set 263 MB (peak 493 MB)
+library: pfd-2 per frame: total 1.186 ms | draw_horizon 0.138 draw_fixed_center 0.140 masks 0.010 draw_heading 0.120 draw_alt 0.076 draw_speed 0.161 draw_speed_offtape 0.017 draw_ls 0.010 draw_heading_offtape 0.052 draw_fixed_upper 0.060 draw_warnings 0.005 draw_vsi 0.082 draw_selected 0.022 draw_alt_offtape 0.075 draw_linear_dev 0.006 draw_baro 0.012 draw_mach 0.036 draw_fma 0.103 draw_lower 0.054 draw_trim 0.007
+wall    993 s,  86.5% done: private 726 MB, working set 262 MB (peak 493 MB)
+library: ewd per frame: total 0.704 ms | wd 0.053 engines 0.651
+library: gpu cache (pfd-1's thread): 2707 resources 81.6 MB, 49.7 MB purgeable, budget 96 MB; text masks 2525 (10.3 MB; since last: 23040 reused, 0 made of which 0 rotated 0 outlined in 0 ms, 0 turns), blobs 3097 + 44, glyphs 0
+wall   1003 s,  86.8% done: private 751 MB, working set 285 MB (peak 493 MB)
+library: gpu cache (pfd-2's thread): 9115 resources 73.5 MB, 24.2 MB purgeable, budget 96 MB; text masks 3202 (12.2 MB; since last: 74575 reused, 34 made of which 0 rotated 0 outlined in 6 ms, 0 turns), blobs 0 + 0, glyphs 0
+wall   1013 s,  87.3% done: private 751 MB, working set 295 MB (peak 493 MB)
+wall   1023 s,  87.7% done: private 728 MB, working set 270 MB (peak 493 MB)
+flight   10.0 min (replay t 2639.8 s) thread 0: pfd-1 52.90 ms (max 85.4, 1200 draws) ewd 17.22 ms (max 43.9, 900 draws) snd 9.49 ms (max 26.8, 900 draws)
+library: gpu cache (pfd-1's thread): 2831 resources 58.0 MB, 25.6 MB purgeable, budget 96 MB; text masks 2616 (10.7 MB; since last: 24012 reused, 91 made of which 0 rotated 0 outlined in 15 ms, 0 turns), blobs 3253 + 44, glyphs 0
+wall   1033 s,  88.1% done: private 729 MB, working set 272 MB (peak 493 MB)
+wall   1043 s,  88.5% done: private 730 MB, working set 274 MB (peak 493 MB)
+flight   13.0 min (replay t 3431.8 s) thread 1: pfd-2 50.46 ms (max 100.9, 1200 draws) sd 13.24 ms (max 35.4, 900 draws)
+library: pfd-1 per frame: total 1.178 ms | draw_horizon 0.138 draw_fixed_center 0.133 masks 0.010 draw_heading 0.121 draw_alt 0.075 draw_speed 0.182 draw_speed_offtape 0.016 draw_ls 0.007 draw_heading_offtape 0.054 draw_fixed_upper 0.064 draw_warnings 0.005 draw_vsi 0.074 draw_selected 0.042 draw_alt_offtape 0.089 draw_linear_dev 0.004 draw_baro 0.010 draw_mach 0.006 draw_fma 0.089 draw_lower 0.051 draw_trim 0.007
+wall   1053 s,  89.0% done: private 730 MB, working set 276 MB (peak 493 MB)
+library: gpu cache (sd's thread): 9339 resources 74.5 MB, 24.2 MB purgeable, budget 96 MB; text masks 3369 (13.0 MB; since last: 77486 reused, 167 made of which 138 rotated 0 outlined in 39 ms, 0 turns), blobs 0 + 0, glyphs 0
+library: pfd-2 per frame: total 1.343 ms | draw_horizon 0.236 draw_fixed_center 0.140 masks 0.009 draw_heading 0.128 draw_alt 0.072 draw_speed 0.130 draw_speed_offtape 0.016 draw_ls 0.062 draw_heading_offtape 0.062 draw_fixed_upper 0.060 draw_warnings 0.006 draw_vsi 0.074 draw_selected 0.021 draw_alt_offtape 0.071 draw_linear_dev 0.006 draw_baro 0.013 draw_mach 0.000 draw_fma 0.105 draw_lower 0.125 draw_trim 0.007
+wall   1063 s,  89.4% done: private 730 MB, working set 278 MB (peak 493 MB)
+library: gpu cache (pfd-1's thread): 2924 resources 82.3 MB, 49.7 MB purgeable, budget 96 MB; text masks 2704 (10.9 MB; since last: 24925 reused, 88 made of which 0 rotated 0 outlined in 13 ms, 0 turns), blobs 3413 + 44, glyphs 0
+wall   1073 s,  89.9% done: private 754 MB, working set 301 MB (peak 493 MB)
+wall   1083 s,  90.3% done: private 733 MB, working set 277 MB (peak 493 MB)
+wall   1093 s,  90.8% done: private 734 MB, working set 273 MB (peak 493 MB)
+library: gpu cache (sd's thread): 9853 resources 76.2 MB, 24.2 MB purgeable, budget 96 MB; text masks 3792 (14.6 MB; since last: 78571 reused, 423 made of which 282 rotated 0 outlined in 108 ms, 0 turns), blobs 0 + 0, glyphs 0
+library: gpu cache (pfd-1's thread): 3021 resources 59.0 MB, 26.1 MB purgeable, budget 96 MB; text masks 2762 (11.1 MB; since last: 25414 reused, 58 made of which 0 rotated 0 outlined in 8 ms, 0 turns), blobs 3556 + 44, glyphs 0
+wall   1103 s,  91.2% done: private 735 MB, working set 271 MB (peak 493 MB)
+flight   11.0 min (replay t 2903.8 s) thread 0: pfd-1 49.53 ms (max 92.2, 1200 draws) ewd 13.21 ms (max 41.5, 900 draws) snd 8.91 ms (max 30.0, 900 draws)
+library: ewd per frame: total 0.694 ms | wd 0.050 engines 0.644
+wall   1113 s,  91.6% done: private 766 MB, working set 314 MB (peak 493 MB)
+flight   14.0 min (replay t 3695.8 s) thread 1: pfd-2 50.83 ms (max 82.8, 1200 draws) sd 13.95 ms (max 39.9, 900 draws)
+wall   1123 s,  92.0% done: private 739 MB, working set 291 MB (peak 493 MB)
+library: gpu cache (pfd-1's thread): 3156 resources 59.4 MB, 26.2 MB purgeable, budget 96 MB; text masks 2887 (11.4 MB; since last: 27128 reused, 125 made of which 0 rotated 0 outlined in 17 ms, 0 turns), blobs 3692 + 44, glyphs 0
+library: pfd-1 per frame: total 1.175 ms | draw_horizon 0.122 draw_fixed_center 0.136 masks 0.010 draw_heading 0.123 draw_alt 0.077 draw_speed 0.178 draw_speed_offtape 0.016 draw_ls 0.021 draw_heading_offtape 0.055 draw_fixed_upper 0.062 draw_warnings 0.005 draw_vsi 0.073 draw_selected 0.019 draw_alt_offtape 0.084 draw_linear_dev 0.008 draw_baro 0.012 draw_mach 0.006 draw_fma 0.111 draw_lower 0.050 draw_trim 0.007
+library: pfd-2 per frame: total 1.372 ms | draw_horizon 0.287 draw_fixed_center 0.151 masks 0.008 draw_heading 0.111 draw_alt 0.075 draw_speed 0.087 draw_speed_offtape 0.018 draw_ls 0.077 draw_heading_offtape 0.058 draw_fixed_upper 0.056 draw_warnings 0.007 draw_vsi 0.067 draw_selected 0.025 draw_alt_offtape 0.071 draw_linear_dev 0.020 draw_baro 0.012 draw_mach 0.000 draw_fma 0.084 draw_lower 0.134 draw_trim 0.023
+wall   1133 s,  92.6% done: private 738 MB, working set 291 MB (peak 493 MB)
+library: gpu cache (pfd-2's thread): 8712 resources 72.3 MB, 24.2 MB purgeable, budget 96 MB; text masks 2617 (9.2 MB; since last: 75027 reused, 400 made of which 36 rotated 1 outlined in 78 ms, 1 turns), blobs 0 + 0, glyphs 0
+wall   1143 s,  93.2% done: private 738 MB, working set 297 MB (peak 493 MB)
+wall   1153 s,  93.8% done: private 738 MB, working set 298 MB (peak 493 MB)
+library: gpu cache (pfd-1's thread): 3222 resources 59.6 MB, 26.2 MB purgeable, budget 96 MB; text masks 2934 (11.5 MB; since last: 27275 reused, 47 made of which 0 rotated 0 outlined in 8 ms, 0 turns), blobs 3819 + 44, glyphs 0
+library: gpu cache (pfd-2's thread): 9467 resources 63.7 MB, 12.2 MB purgeable, budget 96 MB; text masks 3354 (12.7 MB; since last: 63758 reused, 737 made of which 2 rotated 0 outlined in 148 ms, 0 turns), blobs 0 + 0, glyphs 0
+wall   1163 s,  94.5% done: private 740 MB, working set 301 MB (peak 493 MB)
+flight   15.0 min (replay t  145.7 s) thread 1: pfd-2 28.82 ms (max 74.1, 1200 draws) sd 13.31 ms (max 29.6, 900 draws)
+wall   1173 s,  94.9% done: private 727 MB, working set 290 MB (peak 493 MB)
+flight   12.0 min (replay t 3167.8 s) thread 0: pfd-1 41.62 ms (max 81.8, 1200 draws) ewd 11.34 ms (max 30.3, 900 draws) snd 5.36 ms (max 20.1, 900 draws)
+library: gpu cache (pfd-1's thread): 3321 resources 60.0 MB, 26.2 MB purgeable, budget 96 MB; text masks 3003 (11.9 MB; since last: 26387 reused, 69 made of which 0 rotated 0 outlined in 37 ms, 0 turns), blobs 3933 + 44, glyphs 0
+wall   1183 s,  95.3% done: private 727 MB, working set 288 MB (peak 493 MB)
+library: pfd-1 per frame: total 1.019 ms | draw_horizon 0.109 draw_fixed_center 0.119 masks 0.008 draw_heading 0.104 draw_alt 0.066 draw_speed 0.110 draw_speed_offtape 0.013 draw_ls 0.045 draw_heading_offtape 0.051 draw_fixed_upper 0.053 draw_warnings 0.004 draw_vsi 0.065 draw_selected 0.020 draw_alt_offtape 0.064 draw_linear_dev 0.005 draw_baro 0.008 draw_mach 0.032 draw_fma 0.093 draw_lower 0.045 draw_trim 0.006
+library: ewd per frame: total 0.647 ms | wd 0.051 engines 0.596
+wall   1193 s,  95.7% done: private 728 MB, working set 286 MB (peak 493 MB)
+library: gpu cache (pfd-1's thread): 3362 resources 60.1 MB, 26.2 MB purgeable, budget 96 MB; text masks 3032 (12.0 MB; since last: 27129 reused, 29 made of which 0 rotated 0 outlined in 4 ms, 0 turns), blobs 4045 + 44, glyphs 0
+wall   1203 s,  96.0% done: private 728 MB, working set 281 MB (peak 493 MB)
+library: gpu cache (pfd-1's thread): 3386 resources 59.6 MB, 25.7 MB purgeable, budget 96 MB; text masks 3048 (12.0 MB; since last: 28931 reused, 16 made of which 4 rotated 0 outlined in 2 ms, 0 turns), blobs 4109 + 48, glyphs 0
+wall   1213 s,  96.4% done: private 727 MB, working set 276 MB (peak 493 MB)
+flight   13.0 min (replay t 3431.8 s) thread 0: pfd-1 28.89 ms (max 53.1, 1200 draws) ewd 4.77 ms (max 9.1, 900 draws) snd 4.13 ms (max 8.0, 900 draws)
+wall   1223 s,  96.8% done: private 727 MB, working set 272 MB (peak 493 MB)
+library: gpu cache (pfd-1's thread): 3577 resources 60.6 MB, 25.7 MB purgeable, budget 96 MB; text masks 3237 (12.9 MB; since last: 29616 reused, 189 made of which 166 rotated 0 outlined in 33 ms, 0 turns), blobs 4168 + 48, glyphs 0
+library: pfd-1 per frame: total 0.972 ms | draw_horizon 0.182 draw_fixed_center 0.111 masks 0.007 draw_heading 0.090 draw_alt 0.055 draw_speed 0.092 draw_speed_offtape 0.011 draw_ls 0.045 draw_heading_offtape 0.039 draw_fixed_upper 0.042 draw_warnings 0.005 draw_vsi 0.051 draw_selected 0.016 draw_alt_offtape 0.050 draw_linear_dev 0.004 draw_baro 0.009 draw_mach 0.000 draw_fma 0.075 draw_lower 0.082 draw_trim 0.006
+wall   1233 s,  97.2% done: private 727 MB, working set 271 MB (peak 493 MB)
+wall   1243 s,  97.6% done: private 728 MB, working set 274 MB (peak 493 MB)
+library: ewd per frame: total 0.578 ms | wd 0.075 engines 0.503
+library: gpu cache (pfd-1's thread): 3832 resources 61.1 MB, 25.2 MB purgeable, budget 96 MB; text masks 3490 (14.0 MB; since last: 29513 reused, 253 made of which 196 rotated 0 outlined in 39 ms, 0 turns), blobs 4215 + 53, glyphs 0
+wall   1253 s,  97.9% done: private 729 MB, working set 275 MB (peak 493 MB)
+wall   1263 s,  98.3% done: private 733 MB, working set 273 MB (peak 493 MB)
+flight   14.0 min (replay t 3695.8 s) thread 0: pfd-1 31.25 ms (max 60.6, 1200 draws) ewd 4.92 ms (max 10.5, 900 draws) snd 3.97 ms (max 8.4, 900 draws)
+library: gpu cache (pfd-1's thread): 4241 resources 64.1 MB, 33.5 MB purgeable, budget 96 MB; text masks 2363 (8.5 MB; since last: 27931 reused, 406 made of which 91 rotated 0 outlined in 80 ms, 1 turns), blobs 4238 + 53, glyphs 0
+wall   1273 s,  98.7% done: private 746 MB, working set 305 MB (peak 493 MB)
+library: pfd-1 per frame: total 1.078 ms | draw_horizon 0.239 draw_fixed_center 0.125 masks 0.007 draw_heading 0.084 draw_alt 0.059 draw_speed 0.067 draw_speed_offtape 0.014 draw_ls 0.061 draw_heading_offtape 0.043 draw_fixed_upper 0.043 draw_warnings 0.006 draw_vsi 0.049 draw_selected 0.020 draw_alt_offtape 0.055 draw_linear_dev 0.010 draw_baro 0.009 draw_mach 0.000 draw_fma 0.064 draw_lower 0.105 draw_trim 0.017
+library: gpu cache (pfd-1's thread): 2929 resources 71.4 MB, 38.7 MB purgeable, budget 96 MB; text masks 2576 (9.6 MB; since last: 24287 reused, 213 made of which 9 rotated 1 outlined in 33 ms, 0 turns), blobs 4244 + 54, glyphs 0
+wall   1283 s,  99.3% done: private 723 MB, working set 279 MB (peak 493 MB)
+library: gpu cache (pfd-1's thread): 3429 resources 48.7 MB, 13.7 MB purgeable, budget 96 MB; text masks 3080 (12.0 MB; since last: 21089 reused, 504 made of which 2 rotated 0 outlined in 82 ms, 0 turns), blobs 4245 + 54, glyphs 0
+wall   1293 s,  99.9% done: private 723 MB, working set 265 MB (peak 493 MB)
+flight   15.0 min (replay t  145.7 s) thread 0: pfd-1 19.17 ms (max 37.9, 1200 draws) ewd 4.23 ms (max 7.4, 900 draws) snd 4.28 ms (max 8.3, 900 draws)
+library: ewd per frame: total 0.426 ms | wd 0.071 engines 0.355
+wall   1303 s, 100.0% done: private 708 MB, working set 238 MB (peak 493 MB)
+end: private 708 MB, working set 238 MB (peak 493 MB)
