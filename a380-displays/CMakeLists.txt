@@ -156,3 +156,14 @@ target_include_directories(c_api_test_dll PRIVATE
   "${CMAKE_CURRENT_SOURCE_DIR}/third_party"
   "${A380_SKIA_ROOT}")
 target_link_libraries(c_api_test_dll PRIVATE a380_displays ${A380_SKIA_LIBS})
+
+# Replays a recorded flight into the library on the plugin's render threads (tools/replay.cpp).
+add_executable(a380disp_replay tools/replay.cpp)
+target_include_directories(a380disp_replay PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/core/include")
+target_link_libraries(a380disp_replay PRIVATE a380_displays)
+if(WIN32)
+  target_link_libraries(a380disp_replay PRIVATE psapi)
+else()
+  find_package(Threads REQUIRED)
+  target_link_libraries(a380disp_replay PRIVATE Threads::Threads)
+endif()

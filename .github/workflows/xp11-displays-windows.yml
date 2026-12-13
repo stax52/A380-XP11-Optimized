@@ -85,7 +85,7 @@ jobs:
           rem the build folder must be outside the source tree
           cmake -S a380-displays -B "%RUNNER_TEMP%\build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=cl -DA380_GPU=ON "-DA380_SKIA_ROOT=%SKIA%" "-DA380_SKIA_LIB_DIR=%SKIA%\out\c152v"
           if errorlevel 1 exit /b 1
-          cmake --build "%RUNNER_TEMP%\build" --target a380_displays c_api_test_dll a380disp_render
+          cmake --build "%RUNNER_TEMP%\build" --target a380_displays c_api_test_dll a380disp_render a380disp_replay
           if errorlevel 1 exit /b 1
           dir "%RUNNER_TEMP%\build\*.dll" "%RUNNER_TEMP%\build\*.exe"
 
@@ -116,6 +116,7 @@ jobs:
           New-Item -ItemType Directory -Force $out | Out-Null
           Copy-Item "$env:RUNNER_TEMP/build/a380_displays.dll" $out
           Copy-Item "$env:RUNNER_TEMP/build/a380disp_render.exe" $out
+          Copy-Item "$env:RUNNER_TEMP/build/a380disp_replay.exe" $out
           Copy-Item "$env:RUNNER_TEMP/exports.txt" $out
           if (Test-Path "$env:RUNNER_TEMP/c_api_test.txt") { Copy-Item "$env:RUNNER_TEMP/c_api_test.txt" $out }
           "Skia $env:SKIA_BRANCH $env:SKIA_REV" | Set-Content "$out/BUILD.txt"
@@ -126,3 +127,74 @@ jobs:
         with:
           name: xp11-a380-displays-win
           path: ${{ runner.temp }}/package
+
+  # Replays the 13 December flight (a380-displays/tools/replay-data) into the library on the
+  # plugin's four render threads and logs draw time, the library's caches and process memory as
+  # the flight goes on: cpu draws as the runner can (no GPU), gpu draws through Mesa's software
+  # OpenGL (llvmpipe), which exercises Skia's GPU caches as a graphics card would.
+  replay:
+    needs: dll
+    runs-on: windows-2022
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - mode: cpu
+            minutes: 66
+            speed: 1
+          - mode: gpu
+            minutes: 20
+            speed: 3.3
+    steps:
+      - name: Enable long Git paths
+        run: git config --global core.longpaths true
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: xp11-a380-displays-win
+          path: ${{ runner.temp }}/lib
+
+      - name: Flight and fonts
+        shell: pwsh
+        run: |
+          Expand-Archive a380-displays/tools/replay-data/flight-2026-12-13.zip -DestinationPath "$env:RUNNER_TEMP/flight"
+          $fonts = Join-Path $env:RUNNER_TEMP "fonts"
+          New-Item -ItemType Directory -Force $fonts | Out-Null
+          Get-ChildItem fbw, html_ui -Recurse -Include *.ttf, *.otf -ErrorAction SilentlyContinue | Copy-Item -Destination $fonts -Force
+          (Get-ChildItem $fonts).Count
+
+      - name: Mesa software OpenGL
+        if: matrix.mode == 'gpu'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo pal1000/mesa-dist-win --pattern "*-release-msvc.7z" -D "$env:RUNNER_TEMP/mesa"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $archive = Get-ChildItem "$env:RUNNER_TEMP/mesa/*.7z" | Select-Object -First 1
+          7z x $archive.FullName "-o$env:RUNNER_TEMP/mesa/x" | Out-Null
+          foreach ($dll in "opengl32.dll", "libgallium_wgl.dll", "libglapi.dll", "dxil.dll") {
+            $f = "$env:RUNNER_TEMP/mesa/x/x64/$dll"
+            if (Test-Path $f) { Copy-Item $f "$env:RUNNER_TEMP/lib"; Write-Host "using $dll" }
+          }
+
+      - name: Replay
+        shell: pwsh
+        env:
+          GALLIUM_DRIVER: llvmpipe
+        run: |
+          $html = "fbw/xplane/fbw-a380x/src/base/flybywire-aircraft-a380-842/html_ui"
+          & "$env:RUNNER_TEMP/lib/a380disp_replay.exe" --html-ui $html --fonts "$env:RUNNER_TEMP/fonts" `
+            --dumps "$env:RUNNER_TEMP/flight" --read-sets src/native_displays/read_sets.txt `
+            --minutes ${{ matrix.minutes }} --speed ${{ matrix.speed }} --report-s 60 2>&1 |
+            Tee-Object -FilePath "$env:RUNNER_TEMP/replay-${{ matrix.mode }}.txt"
+          exit $LASTEXITCODE
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: replay-${{ matrix.mode }}
+          path: ${{ runner.temp }}/replay-${{ matrix.mode }}.txt

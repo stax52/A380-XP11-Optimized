@@ -934,45 +934,54 @@ void gpu_wait(void* fence) {
 }
 
 void gpu_housekeeping(const char* display_id) {
-#ifdef A380_GPU
-    GrDirectContext* gpu = gpu_context();
-    if (!gpu) return;
     thread_local int frames = 0;
     thread_local bool announced = false;
+#ifdef A380_GPU
+    GrDirectContext* gpu = gpu_context();
+#else
+    void* gpu = nullptr;
+#endif
     static const int cleanup_s = [] {
         const char* v = a380::getenv_cached("A380_GPU_CLEANUP_S");
         return v ? std::atoi(v) : 10;
     }();
+    static const int cache_mb = [] {
+        const char* v = a380::getenv_cached("A380_GPU_CACHE_MB");
+        return v ? std::atoi(v) : 96;
+    }();
     if (!announced) {
         announced = true;
         char line[200];
-        std::snprintf(line, sizeof line, "library xp11-diag1: %s's thread frees GPU resources idle %d s%s, GPU cache budget %s MB", display_id, cleanup_s,
-                      cleanup_s > 0 ? "" : " (off)",
-                      a380::getenv_cached("A380_GPU_CACHE_MB") ? a380::getenv_cached("A380_GPU_CACHE_MB") : "96");
+        if (gpu)
+            std::snprintf(line, sizeof line, "library xp11-diag1: %s's thread frees GPU resources idle %d s%s, GPU cache budget %d MB", display_id,
+                          cleanup_s, cleanup_s > 0 ? "" : " (off)", cache_mb);
+        else
+            std::snprintf(line, sizeof line, "library xp11-diag1: %s's thread draws on the CPU", display_id);
         profile_emit(line);
     }
-    if (frames == 0) {
-        // Skia's default is 256 MB per context, and every screen thread has its own context.
-        const char* v = a380::getenv_cached("A380_GPU_CACHE_MB");
-        const int mb = v ? std::atoi(v) : 96;
-        if (mb > 0) gpu->setResourceCacheLimit((size_t)mb << 20);
-    }
+#ifdef A380_GPU
+    // Skia's default is 256 MB per context, and every screen thread has its own context.
+    if (gpu && frames == 0 && cache_mb > 0) gpu->setResourceCacheLimit((size_t)cache_mb << 20);
+    if (gpu && cleanup_s > 0 && (frames + 1) % 60 == 0) gpu->performDeferredCleanup(std::chrono::seconds(cleanup_s));
+#endif
     ++frames;
-    if (cleanup_s > 0 && frames % 60 == 0) gpu->performDeferredCleanup(std::chrono::seconds(cleanup_s));
-    if (frames % 1200 == 0) {
+    if (frames % 1200 != 0) return;
+    char line[400];
+#ifdef A380_GPU
+    if (gpu) {
         int count = 0;
         size_t bytes = 0;
         gpu->getResourceCacheUsage(&count, &bytes);
         const size_t purgeable = gpu->getResourceCachePurgeableBytes();
         const size_t limit = gpu->getResourceCacheLimit();
-        char line[400];
         std::snprintf(line, sizeof line, "gpu cache (%s's thread): %d resources %.1f MB, %.1f MB purgeable, budget %.0f MB; %s", display_id,
                       count, bytes / 1048576.0, purgeable / 1048576.0, limit / 1048576.0, text_cache_stats().c_str());
         profile_emit(line);
+        return;
     }
-#else
-    (void)display_id;
 #endif
+    std::snprintf(line, sizeof line, "cpu caches (%s's thread): %s", display_id, text_cache_stats().c_str());
+    profile_emit(line);
 }
 
 sk_sp<SkSurface> make_surface(const SkImageInfo& info, const SkSurfaceProps* props) {

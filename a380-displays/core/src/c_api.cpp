@@ -342,6 +342,7 @@ int a380d_draw(a380d_display* display, const a380d_inputs* inputs, uint8_t* rgba
         SkCanvas* canvas = display->surface->getCanvas();
         canvas->clear(page_clear());
         draw_layer(display, inputs, canvas, w, h, dpr);
+        a380::gpu_housekeeping(display->id.c_str());
         return finish_draw(display, rgba, w, h, stride);
     });
 }
@@ -365,6 +366,7 @@ int a380d_draw_layers(a380d_display* const* displays, const a380d_inputs* const*
         SkCanvas* canvas = base->surface->getCanvas();
         canvas->clear(page_clear());
         for (int i = 0; i < n; i++) draw_layer(displays[i], inputs[i], canvas, w, h, dpr);
+        a380::gpu_housekeeping(base->id.c_str());
         return finish_draw(base, rgba, w, h, stride);
     });
 }
