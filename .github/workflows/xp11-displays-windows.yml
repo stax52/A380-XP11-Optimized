@@ -198,11 +198,13 @@ jobs:
           $snap = Join-Path $env:RUNNER_TEMP "snapshots"
           New-Item -ItemType Directory -Force $snap | Out-Null
           $html = "fbw/xplane/fbw-a380x/src/base/flybywire-aircraft-a380-842/html_ui"
-          # 15 minutes at 4.4x covers the whole 64-minute flight; snapshots at about 9, 31 and 53 minutes of it
+          # 15 minutes at 4.4x covers the whole 64-minute flight; snapshots at about 9, 31 and 53 minutes
+          # of it, with the captain's ND chrono running at 12'34" (the plugin counts it, src/nd_chrono.rs)
           & "$env:RUNNER_TEMP/lib/a380disp_replay.exe" --html-ui $html --fonts "$env:RUNNER_TEMP/fonts" `
             --dumps "$env:RUNNER_TEMP/flight" --read-sets src/native_displays/read_sets.txt `
             --minutes 15 --speed 4.4 --report-s 60 --snapshots 2,7,12 --snapshot-dir $snap `
-            --snapshot-screens "pfd-1,nd-1,ewd,sd,isislegacy" 2>&1 |
+            --snapshot-screens "pfd-1,nd-1,ewd,sd,isislegacy" `
+            --set "L:A32NX_XP_ND_L_CHRONO_STATE=1;L:A32NX_XP_ND_L_CHRONO_ELAPSED=754" 2>&1 |
             Tee-Object -FilePath "$env:RUNNER_TEMP/replay-${{ matrix.variant }}.txt"
           exit $LASTEXITCODE
 

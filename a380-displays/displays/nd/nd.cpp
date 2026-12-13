@@ -1363,6 +1363,19 @@ void vorCapture(SkCanvas& c, const Inputs& in, const State& s) {
     c.restore();
 }
 
+// The chrono (FlyByWire's ND/Chrono.tsx), counted by the X-Plane plugin from the glareshield
+// CHRONO button (src/nd_chrono.rs): L:A32NX_XP_ND_<side>_CHRONO_STATE 0 hidden, 1 running,
+// 2 stopped, and _ELAPSED in seconds. Drawn in every mode, on top, as Chrono.tsx is.
+void chrono(SkCanvas& c, const Inputs& in, const State& s) {
+    if (in.var(sv(in, "L:A32NX_XP_ND_%c_CHRONO_STATE", s.sc), {}, 0) < 0.5) return;
+    const int secs = (int)std::clamp(in.var(sv(in, "L:A32NX_XP_ND_%c_CHRONO_ELAPSED", s.sc), {}, 0), 0.0, 359940.0);
+    char t[24];
+    if (secs >= 3600) std::snprintf(t, sizeof t, "%02dH%02d'", secs / 3600, (secs % 3600) / 60);
+    else std::snprintf(t, sizeof t, "%02d'%02d\"", secs / 60, secs % 60);
+    prim::rect(kPm, c, SkRect::MakeXYWH(0, 632, 104, 30), fillPaint(kGrey));
+    text(c, t, 8, 652, 24.f, kGreen, Align::Start, false, "NDChrono");
+}
+
 void tcasMessages(SkCanvas& c, const State& s) {
     if (s.mode == 4) return;
     std::string left;
@@ -1528,6 +1541,7 @@ public:
             tcasMessages(c, s);
             fmMessages(c, in, s);
             rwyAheadAdvisory(c, in);
+            chrono(c, in, s);
             draw_vertical_display(c, in, f);
             draw_oans_menu(c, in, side_);
             return;
@@ -1567,6 +1581,7 @@ public:
         rwyAheadAdvisory(c, in);
         crossTrackError(c, in, s);
         radioNeedles(c, in, s);
+        chrono(c, in, s);
         draw_vertical_display(c, in, f);
     }
 

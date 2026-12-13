@@ -280,6 +280,8 @@ mod xphfbw_harness;
 mod display;
 #[cfg(feature = "native-displays")]
 mod native_displays;
+#[cfg(feature = "native-displays")]
+mod nd_chrono;
 #[cfg(feature = "js")]
 mod ois_keyboard;
 // [slot modules: navdata] MSFS's facility database from X-Plane's navigation data.
@@ -2968,6 +2970,9 @@ impl Plugin {
             let mut events: Vec<(String, f64)> = Vec::new();
             #[cfg(feature = "native-displays")]
             crate::native_displays::input::apply(&mut self.vars, &mut h_events, &mut events);
+            // The ND chrono, which only the Chromium ND counts itself.
+            #[cfg(feature = "native-displays")]
+            crate::nd_chrono::tick(&mut self.vars, delta, &h_events);
             #[cfg(feature = "native-displays")]
             {
                 if crate::native_displays::input::is_native("SCREEN_EFB") {
@@ -4032,7 +4037,7 @@ pub unsafe extern "C" fn XPluginStart(
     let xplm_ref = &raw mut XPLM;
     *xplm_ref = Some(xplm);
     diag::start();
-    log("XP11 compatibility candidate v1.14-fcu-lights-20261213 (the FCU LOC and APPR pushbuttons light, from the A380 FCU's outputs; v1.13 C++ NDs, EWD, SD, standby and FCU redraw 15 times a second, native_slow_screen_fps/native_nd_full_rate; minute memory line adds the plugin heap and an off-thread address-space census; v1.12 light switches, FCU knob detents and push/pull, uncovered cockpit controls and thrust lever detents click; v1.11 X-Plane 11 stabiliser 1.3 deg nose down of FlyByWire's trim so the take-off trim fits, stabilizer_offset_deg 1.3; v1.10 the minute memory line no longer walks the process heap, which froze X-Plane 0.35-1 s every minute; v1.9 busiest screen renderer processes; v1.8 FCU knobs: lower half pulls, upper half pushes, as ToLiss and FlyByWire in MSFS, fcu_knob_lower_half_pulls 1; v1.7 small elevator corrections reach X-Plane without the hydraulic square-law lag, elevator_follow_band_deg 0.5; wide CLB/FLX/TOGA detents on a plain throttle; v1.6 screens retry GPU sharing after a failed import; v1.5 pitch_stick_curve 0.5; v1.4 autopilot pitch gain held to 0.2 g/deg; v1.3 fresh IR attitude and autopilot elevator 0.45; v1.2 elevator_scale, v1.1 engine idle and autopilot recorder kept)");
+    log("XP11 compatibility candidate v1.15-nd-chrono-20261213 (the ND chrono runs on the C++ NDs from the glareshield CHRONO button, with screen library fix2; v1.14 the FCU LOC and APPR pushbuttons light, from the A380 FCU's outputs; v1.13 C++ NDs, EWD, SD, standby and FCU redraw 15 times a second, native_slow_screen_fps/native_nd_full_rate; minute memory line adds the plugin heap and an off-thread address-space census; v1.12 light switches, FCU knob detents and push/pull, uncovered cockpit controls and thrust lever detents click; v1.11 X-Plane 11 stabiliser 1.3 deg nose down of FlyByWire's trim so the take-off trim fits, stabilizer_offset_deg 1.3; v1.10 the minute memory line no longer walks the process heap, which froze X-Plane 0.35-1 s every minute; v1.9 busiest screen renderer processes; v1.8 FCU knobs: lower half pulls, upper half pushes, as ToLiss and FlyByWire in MSFS, fcu_knob_lower_half_pulls 1; v1.7 small elevator corrections reach X-Plane without the hydraulic square-law lag, elevator_follow_band_deg 0.5; wide CLB/FLX/TOGA detents on a plain throttle; v1.6 screens retry GPU sharing after a failed import; v1.5 pitch_stick_curve 0.5; v1.4 autopilot pitch gain held to 0.2 g/deg; v1.3 fresh IR attitude and autopilot elevator 0.45; v1.2 elevator_scale, v1.1 engine idle and autopilot recorder kept)");
     log(&format!("starting on {} {}, X-Plane at {:?}", std::env::consts::OS, std::env::consts::ARCH, xp::system_path()));
     #[cfg(feature = "js")]
     browser_screens::prepare_chromium();

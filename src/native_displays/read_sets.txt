@@ -2705,3 +2705,7 @@ snd	env	h
 snd	env	view
 snd	env	w
 efbx	var	SIMULATION TIME	seconds
+nd-1	var	L:A32NX_XP_ND_L_CHRONO_STATE	number
+nd-1	var	L:A32NX_XP_ND_L_CHRONO_ELAPSED	number
+nd-2	var	L:A32NX_XP_ND_R_CHRONO_STATE	number
+nd-2	var	L:A32NX_XP_ND_R_CHRONO_ELAPSED	number

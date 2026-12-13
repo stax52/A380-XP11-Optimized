@@ -15,6 +15,8 @@
 //          [--snapshots 5,30 --snapshot-dir DIR [--snapshot-screens pfd-1,nd-1,ewd]]
 //
 // --snapshots writes each listed screen as DIR/<screen>-m<minute>.bmp at those replay minutes.
+// --set "NAME=VALUE;..." gives every display those variables as well, once at the start
+// (values the flight does not have, such as the plugin's own L:A32NX_XP_* ones).
 //
 // Screens are given to threads as the plugin does: full-rate ones (the PFDs) first, then the rest
 // in turn. PFDs draw every frame; the others at most --slow-fps.
@@ -169,6 +171,7 @@ struct Options {
     std::vector<double> snapshots;
     std::string snapshot_dir;
     std::vector<std::string> snapshot_screens{"pfd-1", "nd-1", "ewd"};
+    std::vector<std::pair<std::string, double>> fixed;
 };
 
 // Premultiplied RGBA on an opaque page, written as a top-down 32-bit BMP.
@@ -253,6 +256,7 @@ void render_thread(int index, std::vector<const ScreenDef*> defs, const Options&
                 continue;
             }
             l.inputs = a380d_inputs_new();
+            for (const auto& [name, value] : o.fixed) a380d_set_var(l.inputs, name.c_str(), "number", value);
             int found = 0, wanted = 0;
             if (auto it = sets.find(l.read_set); it != sets.end()) {
                 for (const auto& p : it->second) {
@@ -431,6 +435,12 @@ int main(int argc, char** argv) {
             std::sort(o.snapshots.begin(), o.snapshots.end());
         } else if (k == "--snapshot-dir") o.snapshot_dir = v;
         else if (k == "--snapshot-screens") o.snapshot_screens = split(v, ',');
+        else if (k == "--set") {
+            for (const auto& kv : split(v, ';')) {
+                size_t eq = kv.find('=');
+                if (eq != std::string::npos) o.fixed.emplace_back(kv.substr(0, eq), std::atof(kv.c_str() + eq + 1));
+            }
+        }
         else {
             std::fprintf(stderr, "unknown option %s\n", k.c_str());
             return 2;
