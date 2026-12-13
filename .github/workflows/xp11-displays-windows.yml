@@ -136,24 +136,21 @@ jobs:
     needs: dll
     runs-on: windows-2022
     timeout-minutes: 150
+    permissions:
+      contents: write
     strategy:
       fail-fast: false
       matrix:
         include:
           # old: the text mask behaviour of release 1.0.5 (one 48 MB cache cleared whole, exact
-          # angles for turning labels, outlined text per position); new: this build's defaults
-          - mode: gpu
-            variant: old
-            minutes: 15
-            speed: 4.4
-          - mode: gpu
-            variant: new
-            minutes: 15
-            speed: 4.4
-          - mode: cpu
-            variant: new
-            minutes: 30
-            speed: 2.2
+          # angles for turning labels, outlined text per position); new: this build's defaults;
+          # direct: all text through Skia's own glyph atlas (A380_TEXT_MODE=direct)
+          - variant: old
+            settings: "A380_TEXT_MASK_MB=0;A380_TEXT_ROT_STEP=0;A380_TEXT_STROKE_REL=0"
+          - variant: new
+            settings: ""
+          - variant: direct
+            settings: "A380_TEXT_MODE=direct"
     steps:
       - name: Enable long Git paths
         run: git config --global core.longpaths true
@@ -175,7 +172,6 @@ jobs:
           (Get-ChildItem $fonts).Count
 
       - name: Mesa software OpenGL
-        if: matrix.mode == 'gpu'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -194,20 +190,58 @@ jobs:
         env:
           GALLIUM_DRIVER: llvmpipe
         run: |
-          if ("${{ matrix.variant }}" -eq "old") {
-            $env:A380_TEXT_MASK_MB = "0"
-            $env:A380_TEXT_ROT_STEP = "0"
-            $env:A380_TEXT_STROKE_REL = "0"
+          foreach ($kv in "${{ matrix.settings }}".Split(";", [StringSplitOptions]::RemoveEmptyEntries)) {
+            $k, $v = $kv.Split("=", 2)
+            Set-Item -Path "env:$k" -Value $v
+            Write-Host "setting $k=$v"
           }
+          $snap = Join-Path $env:RUNNER_TEMP "snapshots"
+          New-Item -ItemType Directory -Force $snap | Out-Null
           $html = "fbw/xplane/fbw-a380x/src/base/flybywire-aircraft-a380-842/html_ui"
+          # 15 minutes at 4.4x covers the whole 64-minute flight; snapshots at about 9, 31 and 53 minutes of it
           & "$env:RUNNER_TEMP/lib/a380disp_replay.exe" --html-ui $html --fonts "$env:RUNNER_TEMP/fonts" `
             --dumps "$env:RUNNER_TEMP/flight" --read-sets src/native_displays/read_sets.txt `
-            --minutes ${{ matrix.minutes }} --speed ${{ matrix.speed }} --report-s 60 2>&1 |
-            Tee-Object -FilePath "$env:RUNNER_TEMP/replay-${{ matrix.mode }}-${{ matrix.variant }}.txt"
+            --minutes 15 --speed 4.4 --report-s 60 --snapshots 2,7,12 --snapshot-dir $snap `
+            --snapshot-screens "pfd-1,nd-1,ewd,sd,isislegacy" 2>&1 |
+            Tee-Object -FilePath "$env:RUNNER_TEMP/replay-${{ matrix.variant }}.txt"
           exit $LASTEXITCODE
+
+      - name: Snapshots to PNG
+        if: always()
+        shell: powershell
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          Get-ChildItem "$env:RUNNER_TEMP/snapshots/*.bmp" | ForEach-Object {
+            $img = [System.Drawing.Image]::FromFile($_.FullName)
+            $img.Save(($_.FullName -replace '\.bmp$', '.png'), [System.Drawing.Imaging.ImageFormat]::Png)
+            $img.Dispose()
+            Remove-Item $_.FullName
+          }
+          Get-ChildItem "$env:RUNNER_TEMP/snapshots" | Format-Table Name, Length
+
+      # Artifacts cannot be fetched from where they are looked at, so the log and snapshots also
+      # go to a branch of their own, tmp/replay-out-<variant>.
+      - name: Log and snapshots to a branch
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/pub"
+          mkdir -p "$out"
+          cp "$RUNNER_TEMP/replay-${{ matrix.variant }}.txt" "$out/" || true
+          cp "$RUNNER_TEMP"/snapshots/*.png "$out/" 2>/dev/null || true
+          cd "$out"
+          git init -q -b "tmp/replay-out-${{ matrix.variant }}"
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Temporary: replay ${{ matrix.variant }} from run ${{ github.run_id }}"
+          git push -f -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "tmp/replay-out-${{ matrix.variant }}"
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: replay-${{ matrix.mode }}-${{ matrix.variant }}
-          path: ${{ runner.temp }}/replay-${{ matrix.mode }}-${{ matrix.variant }}.txt
+          name: replay-${{ matrix.variant }}
+          path: |
+            ${{ runner.temp }}/replay-${{ matrix.variant }}.txt
+            ${{ runner.temp }}/snapshots

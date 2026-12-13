@@ -12,6 +12,9 @@
 // usage: a380disp_replay --html-ui DIR --dumps DIR --read-sets FILE [--fonts DIR] [--minutes M]
 //          [--fps 20] [--slow-fps 15] [--threads 4] [--speed 1] [--report-s 60]
 //          [--screens pfd-1,pfd-2,nd-1,nd-2,ewd,sd,fcu,isislegacy,snd]
+//          [--snapshots 5,30 --snapshot-dir DIR [--snapshot-screens pfd-1,nd-1,ewd]]
+//
+// --snapshots writes each listed screen as DIR/<screen>-m<minute>.bmp at those replay minutes.
 //
 // Screens are given to threads as the plugin does: full-rate ones (the PFDs) first, then the rest
 // in turn. PFDs draw every frame; the others at most --slow-fps.
@@ -154,6 +157,8 @@ struct Screen {
     std::vector<uint8_t> rgba;
     double ms = 0, ms_max = 0;
     int draws = 0, failures = 0;
+    size_t next_snapshot = 0;
+    bool snapshots = false;
 };
 
 struct Options {
@@ -161,7 +166,29 @@ struct Options {
     double minutes = 60, fps = 20, slow_fps = 15, speed = 1, report_s = 60;
     int threads = 4;
     std::vector<std::string> screens{"pfd-1", "pfd-2", "nd-1", "nd-2", "ewd", "sd", "fcu", "isislegacy", "snd"};
+    std::vector<double> snapshots;
+    std::string snapshot_dir;
+    std::vector<std::string> snapshot_screens{"pfd-1", "nd-1", "ewd"};
 };
+
+// Premultiplied RGBA on an opaque page, written as a top-down 32-bit BMP.
+void write_bmp(const std::string& path, const std::vector<uint8_t>& rgba, int w, int h) {
+    std::ofstream f(path, std::ios::binary);
+    auto u32 = [&](uint32_t v) { f.write(reinterpret_cast<const char*>(&v), 4); };
+    auto u16 = [&](uint16_t v) { f.write(reinterpret_cast<const char*>(&v), 2); };
+    const uint32_t bytes = (uint32_t)w * (uint32_t)h * 4;
+    f.write("BM", 2);
+    u32(54 + bytes), u32(0), u32(54);
+    u32(40), u32((uint32_t)w), u32((uint32_t)-h), u16(1), u16(32), u32(0), u32(bytes), u32(2835), u32(2835), u32(0), u32(0);
+    std::vector<uint8_t> bgra(rgba.size());
+    for (size_t i = 0; i + 3 < rgba.size(); i += 4) {
+        bgra[i] = rgba[i + 2];
+        bgra[i + 1] = rgba[i + 1];
+        bgra[i + 2] = rgba[i];
+        bgra[i + 3] = 255;
+    }
+    f.write(reinterpret_cast<const char*>(bgra.data()), (std::streamsize)bgra.size());
+}
 
 std::mutex g_print;
 
@@ -262,6 +289,8 @@ void render_thread(int index, std::vector<const ScreenDef*> defs, const Options&
         s.w = def->pixel_w;
         s.h = (int)std::lround(css_h * s.dpr);
         s.rgba.resize((size_t)s.w * s.h * 4);
+        s.snapshots = !o.snapshot_dir.empty() &&
+                      std::find(o.snapshot_screens.begin(), o.snapshot_screens.end(), s.label) != o.snapshot_screens.end();
         screens.push_back(std::move(s));
     }
     {
@@ -328,6 +357,12 @@ void render_thread(int index, std::vector<const ScreenDef*> defs, const Options&
             s.ms += ms;
             s.ms_max = std::max(s.ms_max, ms);
             s.draws++;
+            if (s.snapshots && rc >= 0 && s.next_snapshot < o.snapshots.size() && sim_s / 60 >= o.snapshots[s.next_snapshot]) {
+                char name[160];
+                std::snprintf(name, sizeof name, "%s/%s-m%02d.bmp", o.snapshot_dir.c_str(), s.label.c_str(), (int)o.snapshots[s.next_snapshot]);
+                write_bmp(name, s.rgba, s.w, s.h);
+                s.next_snapshot++;
+            }
         }
         if ((k + 1) % report_every == 0) {
             char head[96];
@@ -390,6 +425,12 @@ int main(int argc, char** argv) {
         else if (k == "--report-s") o.report_s = std::atof(v.c_str());
         else if (k == "--threads") o.threads = std::max(1, std::atoi(v.c_str()));
         else if (k == "--screens") o.screens = split(v, ',');
+        else if (k == "--snapshots") {
+            for (const auto& m : split(v, ','))
+                if (!m.empty()) o.snapshots.push_back(std::atof(m.c_str()));
+            std::sort(o.snapshots.begin(), o.snapshots.end());
+        } else if (k == "--snapshot-dir") o.snapshot_dir = v;
+        else if (k == "--snapshot-screens") o.snapshot_screens = split(v, ',');
         else {
             std::fprintf(stderr, "unknown option %s\n", k.c_str());
             return 2;
