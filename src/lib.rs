@@ -1836,7 +1836,22 @@ struct Computed {
     fd_light: VariableIdentifier,
     ap_fd_active: [VariableIdentifier; 2],
     gear_pct_extended: VariableIdentifier,
+    /// `(FCU output, cockpit light input)` for the LOC and APPR pushbuttons:
+    /// see `msfs_derived`.
+    fcu_button_lights: [(VariableIdentifier, VariableIdentifier); 2],
 }
+
+/// `(A380 FCU output, what the converted cockpit lights the button from)`.
+/// The cockpit script (main.lua's `light` functions for
+/// `fbw/cockpit/lt/PUSH_FCU_LOC` and `_APPR`) reads
+/// `A32NX_FCU_LOC_MODE_ACTIVE`/`A32NX_FCU_APPR_MODE_ACTIVE`, the A320's
+/// names, which nothing in the A380 sets (absent from the whole
+/// 13 December state log, and no FlyByWire A380 source reads or writes
+/// them); the A380's FCU sets `A32NX_FCU_LOC_LIGHT_ON`/`_APPR_LIGHT_ON`
+/// (LOC went to 1 at 3557 s that flight, the press before it), so the
+/// buttons never lit while A/THR and AP1, lit from variables that are set,
+/// did.
+const FCU_BUTTON_LIGHTS: [(&str, &str); 2] = [("FCU_LOC_LIGHT_ON", "FCU_LOC_MODE_ACTIVE"), ("FCU_APPR_LIGHT_ON", "FCU_APPR_MODE_ACTIVE")];
 
 impl Plugin {
     /// Publish the variables the cockpit's bindings use (the converter lists
@@ -2122,6 +2137,7 @@ impl Plugin {
                 vars.get("AUTOPILOT FLIGHT DIRECTOR ACTIVE:2".to_owned()),
             ],
             gear_pct_extended: vars.get("GEAR TOTAL PCT EXTENDED".to_owned()),
+            fcu_button_lights: FCU_BUTTON_LIGHTS.map(|(from, to)| (vars.get(from.to_owned()), vars.get(to.to_owned()))),
         };
         Self {
             simulation,
@@ -3191,6 +3207,12 @@ impl Plugin {
         for id in self.computed.ap_fd_active {
             self.vars.write(&id, fd);
         }
+        // The converted cockpit lights LOC and APPR from the A320's names
+        // (see FCU_BUTTON_LIGHTS); the A380's FCU sets its own.
+        for (from, to) in self.computed.fcu_button_lights {
+            let lit = self.vars.read(&from);
+            self.vars.write(&to, lit);
+        }
         // All gear extended, as a ratio (FlyByWire compares it with 0.95 in
         // "percent", which MSFS hands back over 100 for this variable).
         if let Some(d) = self.computed.gear_deploy {
@@ -4010,7 +4032,7 @@ pub unsafe extern "C" fn XPluginStart(
     let xplm_ref = &raw mut XPLM;
     *xplm_ref = Some(xplm);
     diag::start();
-    log("XP11 compatibility candidate v1.13-lighter-screens-20261213 (C++ NDs, EWD, SD, standby and FCU redraw 15 times a second, native_slow_screen_fps/native_nd_full_rate; minute memory line adds the plugin heap and an off-thread address-space census; v1.12 light switches, FCU knob detents and push/pull, uncovered cockpit controls and thrust lever detents click; v1.11 X-Plane 11 stabiliser 1.3 deg nose down of FlyByWire's trim so the take-off trim fits, stabilizer_offset_deg 1.3; v1.10 the minute memory line no longer walks the process heap, which froze X-Plane 0.35-1 s every minute; v1.9 busiest screen renderer processes; v1.8 FCU knobs: lower half pulls, upper half pushes, as ToLiss and FlyByWire in MSFS, fcu_knob_lower_half_pulls 1; v1.7 small elevator corrections reach X-Plane without the hydraulic square-law lag, elevator_follow_band_deg 0.5; wide CLB/FLX/TOGA detents on a plain throttle; v1.6 screens retry GPU sharing after a failed import; v1.5 pitch_stick_curve 0.5; v1.4 autopilot pitch gain held to 0.2 g/deg; v1.3 fresh IR attitude and autopilot elevator 0.45; v1.2 elevator_scale, v1.1 engine idle and autopilot recorder kept)");
+    log("XP11 compatibility candidate v1.14-fcu-lights-20261213 (the FCU LOC and APPR pushbuttons light, from the A380 FCU's outputs; v1.13 C++ NDs, EWD, SD, standby and FCU redraw 15 times a second, native_slow_screen_fps/native_nd_full_rate; minute memory line adds the plugin heap and an off-thread address-space census; v1.12 light switches, FCU knob detents and push/pull, uncovered cockpit controls and thrust lever detents click; v1.11 X-Plane 11 stabiliser 1.3 deg nose down of FlyByWire's trim so the take-off trim fits, stabilizer_offset_deg 1.3; v1.10 the minute memory line no longer walks the process heap, which froze X-Plane 0.35-1 s every minute; v1.9 busiest screen renderer processes; v1.8 FCU knobs: lower half pulls, upper half pushes, as ToLiss and FlyByWire in MSFS, fcu_knob_lower_half_pulls 1; v1.7 small elevator corrections reach X-Plane without the hydraulic square-law lag, elevator_follow_band_deg 0.5; wide CLB/FLX/TOGA detents on a plain throttle; v1.6 screens retry GPU sharing after a failed import; v1.5 pitch_stick_curve 0.5; v1.4 autopilot pitch gain held to 0.2 g/deg; v1.3 fresh IR attitude and autopilot elevator 0.45; v1.2 elevator_scale, v1.1 engine idle and autopilot recorder kept)");
     log(&format!("starting on {} {}, X-Plane at {:?}", std::env::consts::OS, std::env::consts::ARCH, xp::system_path()));
     #[cfg(feature = "js")]
     browser_screens::prepare_chromium();
