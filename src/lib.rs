@@ -265,6 +265,12 @@ mod js_worker;
 #[cfg(feature = "js")]
 mod xphfbw_host;
 mod perf;
+mod mem_census;
+
+/// Counts the bytes the plugin's Rust code holds for the minute memory line
+/// (`mem_census`): two relaxed atomic adds per allocation.
+#[global_allocator]
+static GLOBAL_ALLOCATOR: mem_census::Counting = mem_census::Counting;
 pub mod diag;
 pub mod diag_health;
 #[cfg(all(test, feature = "js"))]
@@ -4004,7 +4010,7 @@ pub unsafe extern "C" fn XPluginStart(
     let xplm_ref = &raw mut XPLM;
     *xplm_ref = Some(xplm);
     diag::start();
-    log("XP11 compatibility candidate v1.12-cockpit-clicks-20261213 (light switches, FCU knob detents and push/pull, uncovered cockpit controls and thrust lever detents click; v1.11 X-Plane 11 stabiliser 1.3 deg nose down of FlyByWire's trim so the take-off trim fits, stabilizer_offset_deg 1.3; v1.10 the minute memory line no longer walks the process heap, which froze X-Plane 0.35-1 s every minute; v1.9 busiest screen renderer processes; v1.8 FCU knobs: lower half pulls, upper half pushes, as ToLiss and FlyByWire in MSFS, fcu_knob_lower_half_pulls 1; v1.7 small elevator corrections reach X-Plane without the hydraulic square-law lag, elevator_follow_band_deg 0.5; wide CLB/FLX/TOGA detents on a plain throttle; v1.6 screens retry GPU sharing after a failed import; v1.5 pitch_stick_curve 0.5; v1.4 autopilot pitch gain held to 0.2 g/deg; v1.3 fresh IR attitude and autopilot elevator 0.45; v1.2 elevator_scale, v1.1 engine idle and autopilot recorder kept)");
+    log("XP11 compatibility candidate v1.13-lighter-screens-20261213 (C++ NDs, EWD, SD, standby and FCU redraw 15 times a second, native_slow_screen_fps/native_nd_full_rate; minute memory line adds the plugin heap and an off-thread address-space census; v1.12 light switches, FCU knob detents and push/pull, uncovered cockpit controls and thrust lever detents click; v1.11 X-Plane 11 stabiliser 1.3 deg nose down of FlyByWire's trim so the take-off trim fits, stabilizer_offset_deg 1.3; v1.10 the minute memory line no longer walks the process heap, which froze X-Plane 0.35-1 s every minute; v1.9 busiest screen renderer processes; v1.8 FCU knobs: lower half pulls, upper half pushes, as ToLiss and FlyByWire in MSFS, fcu_knob_lower_half_pulls 1; v1.7 small elevator corrections reach X-Plane without the hydraulic square-law lag, elevator_follow_band_deg 0.5; wide CLB/FLX/TOGA detents on a plain throttle; v1.6 screens retry GPU sharing after a failed import; v1.5 pitch_stick_curve 0.5; v1.4 autopilot pitch gain held to 0.2 g/deg; v1.3 fresh IR attitude and autopilot elevator 0.45; v1.2 elevator_scale, v1.1 engine idle and autopilot recorder kept)");
     log(&format!("starting on {} {}, X-Plane at {:?}", std::env::consts::OS, std::env::consts::ARCH, xp::system_path()));
     #[cfg(feature = "js")]
     browser_screens::prepare_chromium();
@@ -4063,6 +4069,7 @@ pub unsafe extern "C" fn XPluginEnable() -> c_int {
 #[no_mangle]
 pub unsafe extern "C" fn XPluginDisable() {
     diag::finish();
+    mem_census::stop();
     panel::stop();
     xp::unregister_owned();
     flight_deck_view::forget();

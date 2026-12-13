@@ -73,6 +73,12 @@ fn memory_report() {
     if let Some(private) = crate::diag::own_private_mb() {
         parts.push(format!("X-Plane private {private} MB"));
     }
+    parts.push(format!("plugin Rust heap {:.0} MB", crate::mem_census::rust_live_mb()));
+    // The address-space walk runs on its own thread; its text comes with the next line.
+    if let Some(census) = crate::mem_census::take_line() {
+        parts.push(census);
+    }
+    crate::mem_census::start();
     if let Some(log) = crate::native_displays::inputs::log_stats() {
         parts.push(format!("native screens' input log {log}"));
     }

@@ -18,7 +18,6 @@ pub const ENV: &str = "FBW_NATIVE_SCREENS";
 /// so the screens still move while the flight loop is not ticking (paused).
 pub const IDLE_WAIT: Duration = Duration::from_millis(33);
 const REPORT_EVERY: Duration = Duration::from_secs(10);
-const SLOW_SCREEN_PERIOD: Duration = Duration::from_millis(33);
 const PASS_BUDGET: Duration = Duration::from_millis(28);
 const STALE_AFTER: Duration = Duration::from_millis(150);
 
@@ -27,8 +26,20 @@ pub fn render_threads() -> usize {
     std::env::var("FBW_NATIVE_THREADS").ok().and_then(|v| v.parse().ok()).unwrap_or(4).clamp(1, 16)
 }
 
+/// Screens drawn every sim frame and paced to it: the PFDs always, the NDs
+/// unless X-Plane 11's `native_nd_full_rate` is off (its default; see
+/// `xp11_tuning`). The rest redraw at most once per [`slow_period`].
 fn full_rate(screen: &str) -> bool {
-    matches!(screen, "SCREEN_DU_PFDL" | "SCREEN_DU_PFDR" | "SCREEN_DU_NDL" | "SCREEN_DU_NDR")
+    match screen {
+        "SCREEN_DU_PFDL" | "SCREEN_DU_PFDR" => true,
+        "SCREEN_DU_NDL" | "SCREEN_DU_NDR" => crate::xp11_tuning::native_nd_full_rate(),
+        _ => false,
+    }
+}
+
+/// The shortest gap between two redraws of a screen that is not full-rate.
+fn slow_period() -> Duration {
+    crate::xp11_tuning::native_slow_period()
 }
 
 /// Screens only seen from inside the aircraft: drawing them while the view is outside is wasted, unless they
@@ -564,6 +575,38 @@ struct Live {
     drawn: u64,
     black: bool,
     last_at: Option<Instant>,
+    /// Redraws a screen that is not full-rate has in hand ([`SlowCredit`]).
+    slow: SlowCredit,
+}
+
+/// Paces a screen that is not full-rate to `fps` redraws a second on
+/// average. A plain minimum gap rounds to whole sim frames (15 asked for at
+/// 20 sim frames a second gave every other frame, 10); a credit draws three
+/// frames in four there instead.
+#[derive(Clone, Copy, Debug, Default)]
+struct SlowCredit {
+    credit: f64,
+    seen: Option<Instant>,
+}
+
+impl SlowCredit {
+    /// At most this much is saved up over a quiet spell: a screen that sat
+    /// still redraws at once and then settles into its rate.
+    const MAX: f64 = 1.5;
+
+    /// Whether the screen may redraw now, `period` being its rate's interval.
+    fn due(&mut self, now: Instant, period: Duration) -> bool {
+        let fps = 1.0 / period.as_secs_f64().max(1e-3);
+        let gained = self.seen.map_or(Self::MAX, |t| now.saturating_duration_since(t).as_secs_f64() * fps);
+        self.seen = Some(now);
+        self.credit = (self.credit + gained).min(Self::MAX);
+        if self.credit >= 1.0 - 1e-9 {
+            self.credit -= 1.0;
+            true
+        } else {
+            false
+        }
+    }
 }
 
 /// The ND whose terrain or weather picture lies under a screen.
@@ -609,7 +652,7 @@ fn open_screen(spec: Spec, feed: &mut dyn Feed) -> Result<Live, (FailureKind, St
     }
     let scratch = vec![0; spec.width as usize * spec.height as usize * 4];
     let side = underlay_side(spec.target.screen);
-    Ok(Live { spec, layers, side, underlay: None, scratch, last_rev: None, draw_time: Duration::ZERO, drawn: 0, black: false, last_at: None, shared: false })
+    Ok(Live { spec, layers, side, underlay: None, scratch, last_rev: None, draw_time: Duration::ZERO, drawn: 0, black: false, last_at: None, shared: false, slow: SlowCredit::default() })
 }
 
 /// Whether the screens are drawn in X-Plane's screen callbacks on its own GL
@@ -682,7 +725,7 @@ impl Inline {
         if s.last_rev == Some(revision) && !underlay_changed && !s.black {
             return Ok(None);
         }
-        if !full_rate(id) && s.last_at.is_some_and(|t| t.elapsed() < SLOW_SCREEN_PERIOD) {
+        if !full_rate(id) && !s.slow.due(Instant::now(), slow_period()) {
             return Ok(None);
         }
         s.last_at = Some(Instant::now());
@@ -744,7 +787,7 @@ fn step(s: &mut Live, feed: &mut dyn Feed, slot: &Mutex<Slot>, frames: &AtomicU6
     if s.last_rev == Some(revision) && !underlay_changed {
         return false;
     }
-    if !full_rate(id) && s.last_at.is_some_and(|t| t.elapsed() < SLOW_SCREEN_PERIOD) {
+    if !full_rate(id) && !s.slow.due(Instant::now(), slow_period()) {
         return false;
     }
     s.last_at = Some(Instant::now());
@@ -1235,6 +1278,25 @@ mod tests {
                 assert!(super::super::inputs::read_set(&read).is_some(), "{display} ({read}) has no read set");
             }
         }
+    }
+
+    #[test]
+    fn a_slow_screen_keeps_its_rate_between_sim_frames() {
+        let start = Instant::now();
+        let period = Duration::from_micros(66_666);
+        let mut c = SlowCredit::default();
+        // 20 sim frames a second, the screen changing every frame: 15 redraws in 20 frames.
+        let drew = (0..200).filter(|k| c.due(start + Duration::from_millis(50 * k), period)).count();
+        assert!((148..=152).contains(&drew), "{drew} redraws in 10 s");
+        // After a quiet spell it redraws at once.
+        let mut c = SlowCredit::default();
+        assert!(c.due(start, period));
+        assert!(!c.due(start + Duration::from_millis(10), period));
+        assert!(c.due(start + Duration::from_secs(5), period));
+        // At 60 sim frames a second it still keeps to 15.
+        let mut c = SlowCredit::default();
+        let drew = (0..600).filter(|k| c.due(start + Duration::from_micros(16_667 * k), period)).count();
+        assert!((149..=152).contains(&drew), "{drew} redraws in 10 s");
     }
 
     #[test]

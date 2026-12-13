@@ -89,6 +89,17 @@
 //! 27 kt on 11 December). FlyByWire's own THS, its take-off setting and the
 //! ECAM indication are untouched, so no PITCH TRIM/CG DISAGREE check moves.
 //! 0 hands X-Plane FlyByWire's THS as before.
+//!
+//! `native_slow_screen_fps` (default 15) and `native_nd_full_rate` (default 0)
+//! set how often the C++ screens redraw. On 13 December, with the NDs added
+//! to the C++ screens on a six-core, six-thread CPU, X-Plane used 2.4-2.9
+//! cores and XPHFBW 2.2-2.4; the C++ screens' render threads (inside
+//! X-Plane) took 5-15 ms per ND frame, 3-12 ms per EWD frame and 9-20 ms per
+//! PFD frame at 17-24 frames a second, and the frame rate fell from v1.9's
+//! 25-26 to 20-21 (17-18 in the descent). The PFDs keep drawing every frame,
+//! paced to X-Plane's; the NDs, EWD, SD, standby instruments and FCU draw at
+//! most `native_slow_screen_fps` times a second (X-Plane 12 keeps 30 and
+//! full-rate NDs). `native_nd_full_rate=1` puts the NDs back on every frame.
 
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -110,7 +121,11 @@ elevator_follow_band_deg=0.5\n\
 ; fcu_knob_lower_half_pulls: 1 = lower half of an FCU knob pulls (selected), upper half pushes (managed), as ToLiss; 0 = reversed.\n\
 fcu_knob_lower_half_pulls=1\n\
 ; stabilizer_offset_deg: X-Plane's stabiliser this many degrees nose down of FlyByWire's trim, so the take-off trim fits X-Plane 11 (0 = off).\n\
-stabilizer_offset_deg=1.3\n";
+stabilizer_offset_deg=1.3\n\
+; native_slow_screen_fps: how often the C++ NDs, EWD, SD, standby and FCU screens redraw (5-60); the PFDs always follow X-Plane's frames.\n\
+native_slow_screen_fps=15\n\
+; native_nd_full_rate: 1 = the C++ NDs redraw every frame like the PFDs (costs frame rate on a 6-core CPU); 0 = at native_slow_screen_fps.\n\
+native_nd_full_rate=0\n";
 
 /// `pitch_stick_curve` when the file does not set it.
 pub const PITCH_STICK_CURVE: f64 = 0.5;
@@ -129,6 +144,52 @@ pub const FCU_KNOB_LOWER_HALF_PULLS: bool = true;
 /// `stabilizer_offset_deg` when the file does not set it (see the module's
 /// documentation).
 pub const STABILIZER_OFFSET_DEG: f64 = 1.3;
+/// `native_slow_screen_fps` when the file does not set it.
+pub const NATIVE_SLOW_SCREEN_FPS: f64 = 15.;
+/// `native_nd_full_rate` when the file does not set it.
+pub const NATIVE_ND_FULL_RATE: bool = false;
+
+/// The C++ screens' settings, read by their render threads without a lock.
+/// 66 666 us: [`NATIVE_SLOW_SCREEN_FPS`]'s interval.
+static NATIVE_SLOW_PERIOD_US: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(66_666);
+static NATIVE_ND_FULL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(NATIVE_ND_FULL_RATE);
+
+fn period_us(fps: f64) -> u64 {
+    (1_000_000. / fps) as u64
+}
+
+/// The `native_slow_screen_fps` in `text`, clamped to 5..60, or the default.
+pub fn parse_native_slow_screen_fps(text: &str) -> f64 {
+    crate::efb::parse_ini(text)
+        .get("native_slow_screen_fps")
+        .and_then(|v| v.trim().replace(',', ".").parse::<f64>().ok())
+        .filter(|v| v.is_finite())
+        .map_or(NATIVE_SLOW_SCREEN_FPS, |v| v.clamp(5., 60.))
+}
+
+/// The `native_nd_full_rate` in `text` (1/0), or the default.
+pub fn parse_native_nd_full_rate(text: &str) -> bool {
+    match crate::efb::parse_ini(text).get("native_nd_full_rate").map(|v| v.trim()) {
+        Some("1") => true,
+        Some("0") => false,
+        _ => NATIVE_ND_FULL_RATE,
+    }
+}
+
+/// How long a C++ screen that is not full-rate waits between redraws:
+/// 33 ms on X-Plane 12, else from `native_slow_screen_fps`. Lock-free.
+pub fn native_slow_period() -> std::time::Duration {
+    if !crate::xp11_shim::is_xp11() {
+        return std::time::Duration::from_millis(33);
+    }
+    std::time::Duration::from_micros(NATIVE_SLOW_PERIOD_US.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+/// Whether the C++ NDs redraw every frame: always on X-Plane 12, else
+/// `native_nd_full_rate`. Lock-free.
+pub fn native_nd_full_rate() -> bool {
+    !crate::xp11_shim::is_xp11() || NATIVE_ND_FULL.load(std::sync::atomic::Ordering::Relaxed)
+}
 /// [`ElevatorFollower`]'s lag behind the order, s: a well-damped elevator
 /// servo's small-signal response.
 pub const ELEVATOR_FOLLOW_TAU_S: f64 = 0.06;
@@ -344,6 +405,15 @@ fn scales() -> (f64, f64, f64, f64, f64) {
             crate::log(&format!("xp11 tuning: stabilizer_offset_deg {:.2} (was {:.2})", v, s.stabilizer_offset_deg));
             s.stabilizer_offset_deg = v;
         }
+        let fps = parse_native_slow_screen_fps(&text);
+        let us = period_us(fps);
+        if NATIVE_SLOW_PERIOD_US.swap(us, std::sync::atomic::Ordering::Relaxed) != us {
+            crate::log(&format!("xp11 tuning: native_slow_screen_fps {fps:.0}"));
+        }
+        let full = parse_native_nd_full_rate(&text);
+        if NATIVE_ND_FULL.swap(full, std::sync::atomic::Ordering::Relaxed) != full {
+            crate::log(&format!("xp11 tuning: native_nd_full_rate {}", full as u8));
+        }
     }
     (s.elevator_scale, s.autopilot_elevator_scale, s.autopilot_pitch_gain_max, s.pitch_stick_curve, s.elevator_follow_band_deg)
 }
@@ -492,6 +562,20 @@ mod tests {
         assert_eq!(parse_stabilizer_offset_deg("stabilizer_offset_deg=-1"), 0.);
         assert_eq!(parse_stabilizer_offset_deg("stabilizer_offset_deg=lots"), STABILIZER_OFFSET_DEG);
         assert_eq!(parse_stabilizer_offset_deg("; stabilizer_offset_deg=0"), STABILIZER_OFFSET_DEG, "commented out");
+    }
+
+    #[test]
+    fn the_native_screen_rates_are_read_clamped_and_default_to_15_and_paced_pfds_only() {
+        assert_eq!(parse_native_slow_screen_fps(""), 15.);
+        assert_eq!(parse_native_slow_screen_fps(TEMPLATE), 15.);
+        assert_eq!(parse_native_slow_screen_fps("native_slow_screen_fps=20"), 20.);
+        assert_eq!(parse_native_slow_screen_fps("native_slow_screen_fps=1"), 5.);
+        assert_eq!(parse_native_slow_screen_fps("native_slow_screen_fps=200"), 60.);
+        assert_eq!(parse_native_slow_screen_fps("native_slow_screen_fps=fast"), 15.);
+        assert!(!parse_native_nd_full_rate(""));
+        assert!(!parse_native_nd_full_rate(TEMPLATE));
+        assert!(parse_native_nd_full_rate("native_nd_full_rate=1"));
+        assert_eq!(period_us(15.), 66_666);
     }
 
     #[test]
