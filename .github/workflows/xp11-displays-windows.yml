@@ -140,12 +140,20 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - mode: cpu
-            minutes: 66
-            speed: 1
+          # old: the text mask behaviour of release 1.0.5 (one 48 MB cache cleared whole, exact
+          # angles for turning labels, outlined text per position); new: this build's defaults
           - mode: gpu
-            minutes: 20
-            speed: 3.3
+            variant: old
+            minutes: 15
+            speed: 4.4
+          - mode: gpu
+            variant: new
+            minutes: 15
+            speed: 4.4
+          - mode: cpu
+            variant: new
+            minutes: 30
+            speed: 2.2
     steps:
       - name: Enable long Git paths
         run: git config --global core.longpaths true
@@ -186,15 +194,20 @@ jobs:
         env:
           GALLIUM_DRIVER: llvmpipe
         run: |
+          if ("${{ matrix.variant }}" -eq "old") {
+            $env:A380_TEXT_MASK_MB = "0"
+            $env:A380_TEXT_ROT_STEP = "0"
+            $env:A380_TEXT_STROKE_REL = "0"
+          }
           $html = "fbw/xplane/fbw-a380x/src/base/flybywire-aircraft-a380-842/html_ui"
           & "$env:RUNNER_TEMP/lib/a380disp_replay.exe" --html-ui $html --fonts "$env:RUNNER_TEMP/fonts" `
             --dumps "$env:RUNNER_TEMP/flight" --read-sets src/native_displays/read_sets.txt `
             --minutes ${{ matrix.minutes }} --speed ${{ matrix.speed }} --report-s 60 2>&1 |
-            Tee-Object -FilePath "$env:RUNNER_TEMP/replay-${{ matrix.mode }}.txt"
+            Tee-Object -FilePath "$env:RUNNER_TEMP/replay-${{ matrix.mode }}-${{ matrix.variant }}.txt"
           exit $LASTEXITCODE
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: replay-${{ matrix.mode }}
-          path: ${{ runner.temp }}/replay-${{ matrix.mode }}.txt
+          name: replay-${{ matrix.mode }}-${{ matrix.variant }}
+          path: ${{ runner.temp }}/replay-${{ matrix.mode }}-${{ matrix.variant }}.txt

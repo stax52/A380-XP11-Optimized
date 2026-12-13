@@ -6,6 +6,7 @@
 #include "a380/glyphs.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <string>
 #include <unordered_map>
@@ -148,12 +149,51 @@ struct MaskEntry {
     std::vector<sk_sp<SkImage>> more;
 };
 
+// Text masks by key in two generations: when the current one outgrows the budget it becomes the old
+// one and the masks still in use move back on their next lookup, so a full cache keeps what is on
+// screen and drops the rest (each mask on a GPU canvas is a texture of its own).
+// A380_TEXT_MASK_MB per generation (default 8; 0 = the earlier single 48 MB cache cleared whole).
 struct MaskCache {
-    std::unordered_map<std::string, MaskEntry> map;
-    size_t bytes = 0;
-    // since the last text_cache_stats(): lookups that found a mask, masks made, whole-cache clears
-    size_t hits = 0, made = 0, clears = 0;
+    std::unordered_map<std::string, MaskEntry> map, old;
+    size_t bytes = 0, old_bytes = 0;
+    // since the last text_cache_stats(): lookups that found a mask, masks made (rotated, outlined),
+    // generation turns, time spent making masks
+    size_t hits = 0, made = 0, made_rotated = 0, made_outlined = 0, clears = 0;
+    double make_ms = 0;
+
+    const MaskEntry* find(const std::string& key) {
+        if (auto hit = map.find(key); hit != map.end()) return &hit->second;
+        auto hit = old.find(key);
+        if (hit == old.end()) return nullptr;
+        bytes += hit->second.bytes;
+        old_bytes -= hit->second.bytes;
+        const MaskEntry* moved = &map.emplace(key, std::move(hit->second)).first->second;
+        old.erase(hit);
+        return moved;
+    }
+
+    void make_room() {
+        static const int mb = (int)env_f("A380_TEXT_MASK_MB", 8.f);
+        if (mb <= 0) {
+            if (bytes > (48u << 20)) {
+                map.clear();
+                bytes = 0;
+                clears++;
+            }
+            return;
+        }
+        if (bytes <= ((size_t)mb << 20)) return;
+        old = std::move(map);
+        old_bytes = bytes;
+        map.clear();
+        bytes = 0;
+        clears++;
+    }
 };
+
+double ms_since(std::chrono::steady_clock::time_point t) {
+    return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count();
+}
 
 // The two text blob caches (cached_blob, draw_glyph_run), here so text_cache_stats can count them.
 thread_local std::unordered_map<std::string, sk_sp<SkTextBlob>> t_text_blobs;
@@ -514,10 +554,11 @@ static bool draw_lcd_from_glyphs(SkCanvas& canvas, const void* text, size_t byte
     double ox = std::floor(dx), oy = std::floor(dy);
     MaskCache& cache = mask_cache();
     const MaskEntry* ent = nullptr;
-    if (auto hit = cache.map.find(key); hit != cache.map.end()) {
+    if (const MaskEntry* hit = cache.find(key)) {
         cache.hits++;
-        ent = &hit->second;
+        ent = hit;
     } else {
+        const auto made_at = std::chrono::steady_clock::now();
         SkRect b;
         f.measureText(text, bytes, encoding, &b);
         KernedRun run;
@@ -543,12 +584,7 @@ static bool draw_lcd_from_glyphs(SkCanvas& canvas, const void* text, size_t byte
             layers.back().allocPixels(SkImageInfo::MakeN32Premul(W, H));
             layers.back().eraseColor(SK_ColorBLACK);
         }
-        static const size_t kMaskBudget = 48u << 20;
-        if (cache.bytes > kMaskBudget) {
-            cache.map.clear();
-            cache.clears++;
-            cache.bytes = 0;
-        }
+        cache.make_room();
         MaskEntry e;
         e.left = L;
         e.top = T;
@@ -559,6 +595,7 @@ static bool draw_lcd_from_glyphs(SkCanvas& canvas, const void* text, size_t byte
         e.bytes = (size_t)W * (size_t)H * 4 * layers.size() + key.size() + 64;
         cache.bytes += e.bytes;
         cache.made++;
+        cache.make_ms += ms_since(made_at);
         ent = &cache.map.emplace(std::move(key), std::move(e)).first->second;
     }
     if (glyphs::baking()) return false;
@@ -580,11 +617,14 @@ void set_transparent_target(bool on) { g_transparent_target = on; }
 
 std::string text_cache_stats() {
     MaskCache& m = mask_cache();
-    char line[300];
-    std::snprintf(line, sizeof line, "text masks %zu (%.1f MB; since last: %zu reused, %zu made, %zu full clears), blobs %zu + %zu, glyphs %zu",
-                  m.map.size(), m.bytes / 1048576.0, m.hits, m.made, m.clears, t_text_blobs.size(), t_run_blobs.size(),
-                  glyphs::scaled_count());
-    m.hits = m.made = m.clears = 0;
+    char line[400];
+    std::snprintf(line, sizeof line,
+                  "text masks %zu (%.1f MB; since last: %zu reused, %zu made of which %zu rotated %zu outlined in %.0f ms, %zu turns), "
+                  "blobs %zu + %zu, glyphs %zu",
+                  m.map.size() + m.old.size(), (m.bytes + m.old_bytes) / 1048576.0, m.hits, m.made, m.made_rotated, m.made_outlined,
+                  m.make_ms, m.clears, t_text_blobs.size(), t_run_blobs.size(), glyphs::scaled_count());
+    m.hits = m.made = m.made_rotated = m.made_outlined = m.clears = 0;
+    m.make_ms = 0;
     return line;
 }
 
@@ -707,6 +747,14 @@ void draw_simple_text(SkCanvas& canvas, const void* text, size_t bytes, SkTextEn
         }
         scale = s1;
         rot = SkMatrix::MakeAll(sx / s1, kx / s1, 0, ky / s1, sy / s1, 0, 0, 0, 1);
+        // Turning labels (the ND compass, bearings) would make a new mask for every new angle: angles are
+        // kept to A380_TEXT_ROT_STEP degrees (default 0.25; 0 = exact), at most 1/8 degree off.
+        static const float rot_step = env_f("A380_TEXT_ROT_STEP", 0.25f) * 3.14159265f / 180.f;
+        if (rot_step > 0.f && std::fabs(kx / s1 + ky / s1) < 1e-3f && std::fabs(sx / s1 - sy / s1) < 1e-3f) {
+            const float a = std::round(std::atan2(ky, sx) / rot_step) * rot_step;
+            const float c = std::cos(a), sn = std::sin(a);
+            rot = SkMatrix::MakeAll(c, -sn, 0, sn, c, 0, 0, 0, 1);
+        }
     }
     static const float big_px = env_f("A380_TEXT_BIG", 0.f);
     if (big_px > 0.f && !direct_mode() && font.getSize() * scale > big_px && font.getEdging() != SkFont::Edging::kSubpixelAntiAlias) {
@@ -792,15 +840,16 @@ void draw_simple_text(SkCanvas& canvas, const void* text, size_t bytes, SkTextEn
     mask_key.append(static_cast<const char*>(text), bytes);
     MaskCache& cache = mask_cache();
     double ox = std::floor(dx), oy = std::floor(dy);
-    if (auto hit = cache.map.find(mask_key); hit != cache.map.end()) {
+    if (const MaskEntry* hit = cache.find(mask_key)) {
         cache.hits++;
-        const MaskEntry& e = hit->second;
+        const MaskEntry& e = *hit;
         canvas.save();
         canvas.resetMatrix();
         canvas.drawImage(e.image, (float)(ox + e.left), (float)(oy + e.top), SkSamplingOptions(), &paint);
         canvas.restore();
         return;
     }
+    const auto made_at = std::chrono::steady_clock::now();
     SkRect b;
     f.measureText(text, bytes, encoding, &b);
     KernedRun run;
@@ -973,14 +1022,11 @@ void draw_simple_text(SkCanvas& canvas, const void* text, size_t bytes, SkTextEn
     }
     a8.setImmutable();
     sk_sp<SkImage> img = mask_on_gpu(canvas, a8.asImage());
-    static const size_t kMaskBudget = 48u << 20;
-    if (cache.bytes > kMaskBudget) {
-        cache.map.clear();
-        cache.clears++;
-        cache.bytes = 0;
-    }
+    cache.make_room();
     size_t cost = (size_t)W * (size_t)H + mask_key.size() + 64;
     cache.made++;
+    if (rotated) cache.made_rotated++;
+    cache.make_ms += ms_since(made_at);
     cache.map.emplace(std::move(mask_key), MaskEntry{img, L, T, cost});
     cache.bytes += cost;
     canvas.save();
@@ -1030,6 +1076,12 @@ float draw_stroked_text(SkCanvas& canvas, std::string_view text, float x, float 
     std::vector<SkScalar> wd(ng);
     f.getWidths(SkSpan<const SkGlyphID>(gl), SkSpan<SkScalar>(wd));
     float dx = x * sx + m.getTranslateX(), dy = y * sy + m.getTranslateY();
+    // The outline is built at quarter-pixel x and whole-pixel y, so the mask is kept relative to the
+    // pixel the text starts in (its start rounded to a quarter pixel) and reused wherever the text
+    // moves, instead of one mask per position (A380_TEXT_STROKE_REL 0 = per position as before).
+    static const bool stroke_rel = env_f("A380_TEXT_STROKE_REL", 1.f) != 0.f;
+    const float org_x = stroke_rel ? std::floor(dx) : 0.f, org_y = stroke_rel ? std::floor(dy + 0.5f) : 0.f;
+    const float rel_x = stroke_rel ? std::floor((dx - org_x) * 4.f + 0.5f) / 4.f : dx, rel_y = stroke_rel ? 0.f : dy;
     std::string mask_key;
     mask_key.reserve(text.size() + 96);
     key_put(mask_key, f.getTypeface() ? f.getTypeface()->uniqueID() : 0u);
@@ -1039,25 +1091,26 @@ float draw_stroked_text(SkCanvas& canvas, std::string_view text, float x, float 
     key_put(mask_key, (uint8_t)((f.isEmbolden() ? 1 : 0) | (f.isLinearMetrics() ? 2 : 0) | (f.isBaselineSnap() ? 4 : 0) |
                                 (f.isForceAutoHinting() ? 8 : 0) | (f.isEmbeddedBitmaps() ? 16 : 0)));
     key_put(mask_key, (uint8_t)f.getHinting());
-    key_put(mask_key, dx);
-    key_put(mask_key, dy);
+    key_put(mask_key, rel_x);
+    key_put(mask_key, rel_y);
     key_put(mask_key, stroke_width * sx);
     key_put(mask_key, mode);
     key_put(mask_key, (uint8_t)(skia_luminance(stroke) >> 5));
     mask_key.append(text.data(), text.size());
     MaskCache& cache = mask_cache();
-    if (auto hit = cache.map.find(mask_key); hit != cache.map.end()) {
+    if (const MaskEntry* hit = cache.find(mask_key)) {
         cache.hits++;
-        const MaskEntry& e = hit->second;
+        const MaskEntry& e = *hit;
         SkPaint hp;
         hp.setColor(stroke);
         canvas.save();
         canvas.resetMatrix();
-        canvas.drawImage(e.image, (float)e.left, (float)e.top, SkSamplingOptions(), &hp);
+        canvas.drawImage(e.image, org_x + (float)e.left, org_y + (float)e.top, SkSamplingOptions(), &hp);
         canvas.restore();
         return adv;
     }
-    float qy = std::floor(dy + 0.5f), pen = dx;
+    const auto made_at = std::chrono::steady_clock::now();
+    float qy = stroke_rel ? 0.f : std::floor(dy + 0.5f), pen = rel_x;
     SkPathBuilder pb;
     for (size_t i = 0; i < ng; i++) {
         float qx = std::floor(pen * 4.f + 0.5f) / 4.f;
@@ -1103,21 +1156,18 @@ float draw_stroked_text(SkCanvas& canvas, std::string_view text, float x, float 
     }
     a8.setImmutable();
     sk_sp<SkImage> mask_image = mask_on_gpu(canvas, a8.asImage());
-    static const size_t kMaskBudget = 48u << 20;
-    if (cache.bytes > kMaskBudget) {
-        cache.map.clear();
-        cache.clears++;
-        cache.bytes = 0;
-    }
+    cache.make_room();
     size_t cost = (size_t)W * (size_t)H + mask_key.size() + 64;
     cache.made++;
+    cache.made_outlined++;
+    cache.make_ms += ms_since(made_at);
     cache.map.emplace(std::move(mask_key), MaskEntry{mask_image, L, T, cost});
     cache.bytes += cost;
     SkPaint ip;
     ip.setColor(stroke);
     canvas.save();
     canvas.resetMatrix();
-    canvas.drawImage(mask_image, (float)L, (float)T, SkSamplingOptions(), &ip);
+    canvas.drawImage(mask_image, org_x + (float)L, org_y + (float)T, SkSamplingOptions(), &ip);
     canvas.restore();
     return adv;
 }
