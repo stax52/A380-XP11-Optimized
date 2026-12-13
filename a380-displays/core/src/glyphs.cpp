@@ -404,6 +404,12 @@ bool get(const SkFont& font, SkGlyphID g, int sub, Mask& out) {
     return true;
 }
 
+size_t scaled_count() {
+    State& s = st();
+    std::lock_guard<std::mutex> lock(s.mu);
+    return s.scaled.size();
+}
+
 void note_verify(bool match, int differing_pixels) {
     State& s = st();
     std::lock_guard<std::mutex> lock(s.mu);

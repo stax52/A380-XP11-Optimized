@@ -27,6 +27,11 @@ void* gpu_fence();
 
 void gpu_wait(void* fence);
 
+/* Once per shared-surface frame on a render thread: frees Skia GPU resources idle for
+   A380_GPU_CLEANUP_S seconds (default 10, 0 = never) every 60 frames, and every 1200 frames
+   reports this thread's GPU cache and text caches through the profile (a380d_host_diag). */
+void gpu_housekeeping(const char* display_id);
+
 sk_sp<SkSurface> host_texture_surface(unsigned texture, int w, int h, const SkSurfaceProps* props, std::string* why);
 
 void host_flush(SkSurface* surface);

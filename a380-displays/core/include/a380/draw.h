@@ -26,6 +26,9 @@ inline SkSurfaceProps text_surface_props(float contrast = 1.0f, float gamma = 2.
 // While on (this thread), the canvas is a page with a transparent background: LCD text that would go through Skia's own
 // LCD blit (which writes opaque pixels) is drawn as Chromium's greyscale text instead.
 void set_transparent_target(bool on);
+
+/* This thread's text caches: mask entries and bytes, blob caches, scaled glyphs (for the GPU housekeeping line). */
+std::string text_cache_stats();
 bool transparent_target();
 
 // Draws text the way Chromium rasterises greyscale text on Windows: the glyph mask is the average of the

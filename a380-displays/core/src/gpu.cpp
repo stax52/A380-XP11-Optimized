@@ -1,6 +1,10 @@
 #include "a380/gpu.h"
+#include "a380/draw.h"
 #include "a380/env.h"
+#include "a380/profile.h"
 #include "a380/raster.h"
+
+#include <chrono>
 
 #include <cstdio>
 #include <cstdlib>
@@ -926,6 +930,41 @@ void gpu_wait(void* fence) {
     t_delete_sync(fence);
 #else
     (void)fence;
+#endif
+}
+
+void gpu_housekeeping(const char* display_id) {
+#ifdef A380_GPU
+    GrDirectContext* gpu = gpu_context();
+    if (!gpu) return;
+    thread_local int frames = 0;
+    thread_local bool announced = false;
+    static const int cleanup_s = [] {
+        const char* v = a380::getenv_cached("A380_GPU_CLEANUP_S");
+        return v ? std::atoi(v) : 10;
+    }();
+    if (!announced) {
+        announced = true;
+        char line[200];
+        std::snprintf(line, sizeof line, "library xp11-diag1: %s's thread frees GPU resources idle %d s%s", display_id, cleanup_s,
+                      cleanup_s > 0 ? "" : " (off)");
+        profile_emit(line);
+    }
+    ++frames;
+    if (cleanup_s > 0 && frames % 60 == 0) gpu->performDeferredCleanup(std::chrono::seconds(cleanup_s));
+    if (frames % 1200 == 0) {
+        int count = 0;
+        size_t bytes = 0;
+        gpu->getResourceCacheUsage(&count, &bytes);
+        const size_t purgeable = gpu->getResourceCachePurgeableBytes();
+        const size_t limit = gpu->getResourceCacheLimit();
+        char line[400];
+        std::snprintf(line, sizeof line, "gpu cache (%s's thread): %d resources %.1f MB, %.1f MB purgeable, budget %.0f MB; %s", display_id,
+                      count, bytes / 1048576.0, purgeable / 1048576.0, limit / 1048576.0, text_cache_stats().c_str());
+        profile_emit(line);
+    }
+#else
+    (void)display_id;
 #endif
 }
 

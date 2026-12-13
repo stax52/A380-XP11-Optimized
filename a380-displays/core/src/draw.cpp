@@ -153,6 +153,10 @@ struct MaskCache {
     size_t bytes = 0;
 };
 
+// The two text blob caches (cached_blob, draw_glyph_run), here so text_cache_stats can count them.
+thread_local std::unordered_map<std::string, sk_sp<SkTextBlob>> t_text_blobs;
+thread_local std::unordered_map<std::string, sk_sp<SkTextBlob>> t_run_blobs;
+
 MaskCache& mask_cache() {
     thread_local MaskCache c;
     return c;
@@ -569,6 +573,14 @@ static bool draw_lcd_from_glyphs(SkCanvas& canvas, const void* text, size_t byte
 
 void set_transparent_target(bool on) { g_transparent_target = on; }
 
+std::string text_cache_stats() {
+    const MaskCache& m = mask_cache();
+    char line[200];
+    std::snprintf(line, sizeof line, "text masks %zu (%.1f MB), blobs %zu + %zu, glyphs %zu", m.map.size(), m.bytes / 1048576.0,
+                  t_text_blobs.size(), t_run_blobs.size(), glyphs::scaled_count());
+    return line;
+}
+
 bool transparent_target() { return g_transparent_target; }
 
 // One blob per string and font, kept so Ganesh reuses the text it already prepared.
@@ -585,7 +597,7 @@ static sk_sp<SkTextBlob> cached_blob(const SkFont& f, const void* text, size_t b
                            (f.isForceAutoHinting() ? 8 : 0) | (f.isEmbeddedBitmaps() ? 16 : 0) | (f.isSubpixel() ? 32 : 0)));
     key_put(key, (uint8_t)encoding);
     key.append(static_cast<const char*>(text), bytes);
-    thread_local std::unordered_map<std::string, sk_sp<SkTextBlob>> cache;
+    auto& cache = t_text_blobs;
     if (auto hit = cache.find(key); hit != cache.end()) return hit->second;
     sk_sp<SkTextBlob> blob;
     KernedRun run;
@@ -648,7 +660,7 @@ void draw_glyph_run(SkCanvas& canvas, const SkGlyphID* glyphs, const float* xs, 
         key_put(key, glyphs[i]);
         key_put(key, xs[i] - xs[0]);
     }
-    thread_local std::unordered_map<std::string, sk_sp<SkTextBlob>> cache;
+    auto& cache = t_run_blobs;
     sk_sp<SkTextBlob> blob;
     if (auto hit = cache.find(key); hit != cache.end()) {
         blob = hit->second;

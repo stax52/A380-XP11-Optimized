@@ -428,6 +428,7 @@ int a380d_draw_layers_gpu(a380d_display* const* displays, const a380d_inputs* co
         for (int i = 0; i < n; i++) draw_layer(displays[i], inputs[i], canvas, w, h, dpr);
         a380::flush_surface(surface.get(), false);
         base->gpu_watch.end();
+        a380::gpu_housekeeping(base->id.c_str());
         if (base->probes < 3 && (base->gpu_draws == 30 || base->gpu_draws == 299)) probe_lit(base, surface.get(), w, h);
         if (++base->gpu_draws >= 300) {
             base->gpu_draws = 0;
