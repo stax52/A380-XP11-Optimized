@@ -1,0 +1,70 @@
+# Temporary: replays the recorded flight into an already built screen library (from the run
+# below) with different settings, without rebuilding it.
+name: Temporary - replay the screens library
+on:
+  push:
+    branches: [tmp/replay]
+permissions:
+  contents: read
+  actions: read
+env:
+  LIBRARY_RUN: "49154448139"
+jobs:
+  replay:
+    runs-on: windows-2022
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: gpu-new-two-passes
+            mode: gpu
+            settings: ""
+            minutes: 30
+            speed: 4.4
+    steps:
+      - name: Enable long Git paths
+        run: git config --global core.longpaths true
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: xp11-a380-displays-win
+          run-id: ${{ env.LIBRARY_RUN }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/lib
+      - name: Flight and fonts
+        shell: pwsh
+        run: |
+          Expand-Archive a380-displays/tools/replay-data/flight-2026-12-13.zip -DestinationPath "$env:RUNNER_TEMP/flight"
+          $fonts = Join-Path $env:RUNNER_TEMP "fonts"
+          New-Item -ItemType Directory -Force $fonts | Out-Null
+          Get-ChildItem fbw, html_ui -Recurse -Include *.ttf, *.otf -ErrorAction SilentlyContinue | Copy-Item -Destination $fonts -Force
+      - name: Mesa software OpenGL
+        if: matrix.mode == 'gpu'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo pal1000/mesa-dist-win --pattern "*-release-msvc.7z" -D "$env:RUNNER_TEMP/mesa"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $archive = Get-ChildItem "$env:RUNNER_TEMP/mesa/*.7z" | Select-Object -First 1
+          7z x $archive.FullName "-o$env:RUNNER_TEMP/mesa/x" | Out-Null
+          foreach ($dll in "opengl32.dll", "libgallium_wgl.dll", "libglapi.dll", "dxil.dll") {
+            $f = "$env:RUNNER_TEMP/mesa/x/x64/$dll"
+            if (Test-Path $f) { Copy-Item $f "$env:RUNNER_TEMP/lib" }
+          }
+      - name: Replay
+        shell: pwsh
+        env:
+          GALLIUM_DRIVER: llvmpipe
+        run: |
+          foreach ($kv in "${{ matrix.settings }}".Split(";", [StringSplitOptions]::RemoveEmptyEntries)) {
+            $k, $v = $kv.Split("=", 2)
+            Set-Item -Path "env:$k" -Value $v
+            Write-Host "setting $k=$v"
+          }
+          $html = "fbw/xplane/fbw-a380x/src/base/flybywire-aircraft-a380-842/html_ui"
+          & "$env:RUNNER_TEMP/lib/a380disp_replay.exe" --html-ui $html --fonts "$env:RUNNER_TEMP/fonts" `
+            --dumps "$env:RUNNER_TEMP/flight" --read-sets src/native_displays/read_sets.txt `
+            --minutes ${{ matrix.minutes }} --speed ${{ matrix.speed }} --report-s 60 2>&1
+          exit $LASTEXITCODE
