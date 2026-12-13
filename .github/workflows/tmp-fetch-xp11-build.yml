@@ -12,23 +12,23 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: xp11-v114-fcu-lights-win
-          run-id: 49140336150
+          name: xp11-a380-displays-win
+          run-id: 49146646742
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: build
       - name: Commit the build to tmp/xp11-pitch-trim-build
         run: |
           set -euo pipefail
           ls -la build
-          (cd build && sha256sum win.xpl && cat SHA256.txt)
+          (cd build && sha256sum a380_displays.dll && cat BUILD.txt)
           cd build
-          zip -9 -q ../xp11-v114-fcu-lights-win.zip win.xpl README.txt SHA256.txt
+          zip -9 -q -r ../xp11-a380-displays-win.zip .
           cd ..
-          mkdir pub && mv xp11-v114-fcu-lights-win.zip pub/
+          mkdir pub && mv xp11-a380-displays-win.zip pub/
           cd pub
           git init -q -b tmp/xp11-pitch-trim-build
           git config user.name "github-actions"
           git config user.email "github-actions@users.noreply.github.com"
-          git add xp11-v114-fcu-lights-win.zip
-          git commit -q -m "Temporary: XP11 v1.14 FCU lights build from run 49140336150"
+          git add xp11-a380-displays-win.zip
+          git commit -q -m "Temporary: C++ screens library build from run 49146646742"
           git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" tmp/xp11-pitch-trim-build
