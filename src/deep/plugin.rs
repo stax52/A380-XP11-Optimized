@@ -48,7 +48,7 @@
 //! | `radio_height_ft` | `sim/cockpit2/gauges/indicators/radio_altimeter_height_ft_pilot`, the same dataref `prim.rs`'s own `h_radio_ft` reads |
 //! | `leg_on_ground[i]` | `A32NX_LGCIU_1_{NOSE,LEFT,RIGHT}_GEAR_COMPRESSED` (FlyByWire's own primary LGCIU): nose to the nose leg, left to both `l_wing`/`l_body` and right to both `r_wing`/`r_body` -- this port's sensors do not separate wing from body gear on the same side, so both legs on a side read the one real sensor together, ANDed with `on_ground` |
 //! | `leg_touchdown_sink_speed_ms[i]` | held from `sim/flightmodel/position/local_vy` (m/s, X-Plane's OpenGL-frame vertical speed, negated and floored at 0) at the frame `leg_on_ground[i]` last went false -> true; 0.0 while airborne or already settled, computed in [`DeepLayer`] across frames since it is an edge, not a reading |
-//! | `cabin_pressure_pa` | `environment.ambient_pressure_pa` + the ARINC 429 `A32NX_PRESS_CPC_1_CABIN_DELTA_PRESSURE` word (psi), FlyByWire's own primary cabin pressure controller |
+//! | `cabin_pressure_pa` | `environment.ambient_pressure_pa` + the ARINC 429 `A32NX_PRESS_CABIN_DELTA_PRESSURE_B1` word (psi), FlyByWire's own CPIOM B1 pressure controller |
 //! | `cabin_temp_k` | `A32NX_COND_MAIN_DECK_1_TEMP` (C) + 273.15: one representative cabin zone of the fifteen (`COND_{CKPT,MAIN_DECK_1..8,UPPER_DECK_1..7,CARGO_FWD,CARGO_BULK}_TEMP` all exist and are real; `Truth` carries one rather than fifteen, see `docs/deep/truth-requests.md` |
 //! | `cond_air.*` | mean of `A32NX_COND_{MAIN_DECK_1..8,UPPER_DECK_1..7}_TEMP` and `COND_CARGO_{FWD,BULK}_TEMP` (C; `None` while unwritten) and the count of open `COND_PACK_{1,2}_FLOW_VALVE_{1,2}_IS_OPEN`, FlyByWire's own air-conditioning model |
 //! | `sun_elevation_deg` | `sim/graphics/scenery/sun_pitch_degrees`, X-Plane's own sun position |
@@ -446,7 +446,11 @@ impl ControlIds {
             ext_pwr_pb_on: [1, 2, 3, 4].map(|n| vars.get(format!("OVHD_ELEC_EXT_PWR_{n}_PB_IS_ON"))),
             gnd_svc_select: vars.get("ELEC_GND_SVC_SELECT_PB_IS_ON".to_owned()),
             lgciu_gear_compressed: ["NOSE", "LEFT", "RIGHT"].map(|s| vars.get(format!("LGCIU_1_{s}_GEAR_COMPRESSED"))),
-            cabin_delta_pressure: vars.get("PRESS_CPC_1_CABIN_DELTA_PRESSURE".to_owned()),
+            // The A380's CPIOM B1 word (cpiom_b.rs: PRESS_CABIN_DELTA_PRESSURE_{cpiom}). The A320
+            // name read before, PRESS_CPC_1_CABIN_DELTA_PRESSURE, is never written on the A380, so the
+            // cabin stayed at sea-level pressure here: its differential read 10.8 psi at FL320, and
+            // CAB PRESS DIFF PRESS HI came up in the climb on the 14 December flight.
+            cabin_delta_pressure: vars.get("PRESS_CABIN_DELTA_PRESSURE_B1".to_owned()),
             cabin_temp_c: vars.get("COND_MAIN_DECK_1_TEMP".to_owned()),
             fuel_jettison_switch: vars.get("FUEL JETTISON SWITCH".to_owned()),
             cargo_door_position: ["FWD", "AFT"].map(|s| vars.get(format!("{s}_DOOR_CARGO_POSITION"))),

@@ -65,7 +65,7 @@ jobs:
         shell: msys2 {0}
         working-directory: a380
         run: |
-          cargo test --locked --target x86_64-pc-windows-gnu --features js,native-displays --lib -- physics::engine::tests::a_long_idle_descent_holds_the_core_at_flybywires_idle physics::engine::governor::tests autopilot_response::tests xp11_tuning::tests afs_events::push_pull_swap_tests afs_events::fcu_click_tests mem_census::tests native_displays::screen::tests::a_slow_screen_keeps_its_rate_between_sim_frames sound::fallback_clicks::tests sound_pack::tests sound::tests::evaluate_animation_triggers_does_not_step_state_before_the_package_loads perf::chromium_split_tests native_displays::inputs::tests::the_input_log_reports_its_size nd_chrono::tests control_response::tests display::tests::gpu_retry_backs_off_staggers_and_gives_up
+          cargo test --locked --target x86_64-pc-windows-gnu --features js,native-displays --lib -- physics::engine::tests::a_long_idle_descent_holds_the_core_at_flybywires_idle physics::engine::governor::tests autopilot_response::tests xp11_tuning::tests afs_events::push_pull_swap_tests afs_events::fcu_click_tests mem_census::tests native_displays::screen::tests::a_slow_screen_keeps_its_rate_between_sim_frames sound::fallback_clicks::tests sound_pack::tests sound::tests::evaluate_animation_triggers_does_not_step_state_before_the_package_loads perf::chromium_split_tests native_displays::inputs::tests::the_input_log_reports_its_size nd_chrono::tests fuel_network::tests fuel_transfer::tests control_response::tests display::tests::gpu_retry_backs_off_staggers_and_gives_up
       - name: Build v1.0.5 plugin with native display support
         shell: msys2 {0}
         working-directory: a380

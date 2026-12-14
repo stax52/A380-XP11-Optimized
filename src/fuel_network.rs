@@ -669,16 +669,23 @@ struct JunctionTopo {
 }
 
 /// Max-flow network (Edmonds-Karp) with float capacities.
+///
+/// `rev` makes the search take every node's arcs in reverse order. A max flow
+/// fills the paths it finds first: where one source feeds several tanks
+/// (the forward gallery feeding feed tanks 2 and 3), the first-listed tank
+/// got all of it. [`FuelNetwork::flow_pass`] averages a pass in each order,
+/// so left and right, which the cfg lists in mirror order, share evenly.
 struct FlowNet {
     adj: Vec<Vec<usize>>,
     to: Vec<usize>,
     cap: Vec<f64>,
     orig: Vec<f64>,
+    rev: bool,
 }
 
 impl FlowNet {
     fn new(n: usize) -> Self {
-        Self { adj: vec![Vec::new(); n], to: Vec::new(), cap: Vec::new(), orig: Vec::new() }
+        Self { adj: vec![Vec::new(); n], to: Vec::new(), cap: Vec::new(), orig: Vec::new(), rev: false }
     }
     fn add(&mut self, u: usize, v: usize, c: f64) -> usize {
         let e = self.to.len();
@@ -706,7 +713,9 @@ impl FlowNet {
                 if u == t {
                     break;
                 }
-                for &e in &self.adj[u] {
+                let arcs = &self.adj[u];
+                for k in 0..arcs.len() {
+                    let e = if self.rev { arcs[arcs.len() - 1 - k] } else { arcs[k] };
                     let v = self.to[e];
                     if !seen[v] && self.cap[e] > EPS {
                         seen[v] = true;
@@ -2379,10 +2388,13 @@ impl FuelNetwork {
             })
             .collect();
         let arc_ends = |l: usize, _dir: i8| ends[l];
-        let order: Vec<usize> = if reversed { (0..nt).rev().collect() } else { (0..nt).collect() };
+        // The reversed pass searches every node's arcs backwards (tanks too, so the
+        // tank order is reversed as well): see FlowNet.
+        let order: Vec<usize> = (0..nt).collect();
 
         // Phase 1: engines and APUs, on pressure only.
         let mut net = FlowNet::new(t + 1);
+        net.rev = reversed;
         let mut src1 = vec![0usize; nt];
         for &tk in &order {
             src1[tk] = net.add(s, tank_node[tk], self.usable(tk) / dt_h);
@@ -2418,6 +2430,7 @@ impl FuelNetwork {
 
         // Phase 2: tank to tank, on what pressure capacity is left plus gravity.
         let mut net2 = FlowNet::new(t + 1);
+        net2.rev = reversed;
         let mut src2 = vec![0usize; nt];
         for &tk in &order {
             src2[tk] = net2.add(s, tank_node[tk], (self.usable(tk) - out1[tk]).max(0.0) / dt_h);
@@ -2622,6 +2635,40 @@ mod tests {
         }
         net.set_tank_gallons(EXTRA_APU, 1.0);
         Some(net)
+    }
+
+    /// The 14 December flight: with the mid tanks empty, both inner tanks feed all four
+    /// feed tanks through the forward gallery. Feed tank 2 got everything the gallery
+    /// sent towards feed tanks 2 and 3, and feed tank 3 ran dry, because the max flow
+    /// filled the first-listed tank first. Both passes of the solver now search in
+    /// opposite orders and the split is even.
+    #[test]
+    fn inner_tank_transfer_shares_evenly_between_feed_tanks_2_and_3() {
+        let _serial = crate::failures::tests::serial();
+        let mut net = FuelNetwork::from_cfg(include_str!(concat!(
+            env!("FBW_TREE"),
+            "/fbw-a380x/src/base/flybywire-aircraft-a380-842/SimObjects/AirPlanes/FlyByWire_A380X/common/config/flight_model.cfg"
+        )))
+        .unwrap();
+        for c in 1..=120 {
+            net.set_fuel_pump_circuit_powered(c, true);
+            net.set_fuel_valve_circuit_powered(c, true);
+        }
+        net.set_tank_gallons(LEFT_INNER, 1300.0);
+        net.set_tank_gallons(RIGHT_INNER, 1300.0);
+        for f in FEED {
+            net.set_tank_gallons(f, 2300.0);
+        }
+        // What LegacyFuel commands with the mid tanks empty and every feed tank below its level.
+        for trigger in [13, 1, 2, 3, 4, 14, 15] {
+            net.trigger_on(trigger);
+        }
+        run(&mut net, 120.0, 0.05, [0.0; 4], 0.0);
+        let feed = FEED.map(|f| net.tank_gallons(f));
+        assert!(feed[1] > 2310.0 && feed[2] > 2310.0, "feed tanks 2 and 3 both get fuel: {feed:?}");
+        assert!((feed[1] - feed[2]).abs() < 1.0, "feed tanks 2 and 3 share evenly: {feed:?}");
+        assert!((feed[0] - feed[3]).abs() < 1.0, "feed tanks 1 and 4 share evenly: {feed:?}");
+        assert!((net.tank_gallons(LEFT_INNER) - net.tank_gallons(RIGHT_INNER)).abs() < 1.0, "both inner tanks give the same");
     }
 
     fn run(net: &mut FuelNetwork, seconds: f64, dt: f64, demand: [f64; 4], apu: f64) {
