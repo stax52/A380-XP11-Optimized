@@ -103,6 +103,9 @@ pub struct AirframeState {
     /// What overstresses left of each wing, stabiliser, fin and pylon's strength.
     #[serde(default)]
     pub structure: crate::physics::structure::Strength,
+    /// Set once the one-time clear of slight overstress has run (v1.16).
+    #[serde(default)]
+    pub slight_overstress_cleared: bool,
 }
 
 impl Default for AirframeState {
@@ -128,6 +131,7 @@ impl Default for AirframeState {
             cms: Default::default(),
             oxygen: None,
             structure: Default::default(),
+            slight_overstress_cleared: true,
         }
     }
 }

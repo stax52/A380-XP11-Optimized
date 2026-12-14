@@ -343,6 +343,19 @@ impl Strength {
     }
 
     /// A saved value this model could not have produced is a sound member.
+    /// Every member back to full strength when none lost more than 5% of it, and
+    /// whether anything changed. For the one-time clear of the small overstress a
+    /// loading jolt left on engine 4's pylon in early test builds (98% strength,
+    /// stored since 3 December 2026); a real overstress beyond that is kept.
+    pub fn cleared_if_only_slight(mut self) -> (Self, bool) {
+        let slight = Member::all().into_iter().all(|m| *self.at(m) >= 0.95 * ULTIMATE);
+        let changed = slight && Member::all().into_iter().any(|m| *self.at(m) < ULTIMATE);
+        if changed {
+            self = Self::filled(ULTIMATE);
+        }
+        (self, changed)
+    }
+
     pub fn sanitized(mut self) -> Self {
         for m in Member::all() {
             let v = self.at(m);
@@ -585,6 +598,18 @@ impl Structure {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn slight_stored_overstress_is_cleared_but_real_damage_is_kept() {
+        let mut s = Strength::default();
+        s.pylon[3] = 1.4679;
+        assert_eq!(s.cleared_if_only_slight(), (Strength::default(), true));
+        assert_eq!(Strength::default().cleared_if_only_slight(), (Strength::default(), false));
+        let mut s = Strength::default();
+        s.wing[0][1] = 1.2;
+        s.pylon[3] = 1.4679;
+        assert_eq!(s.cleared_if_only_slight(), (s, false));
+    }
+
     use super::*;
 
     const FULL: [f64; 10] = {
