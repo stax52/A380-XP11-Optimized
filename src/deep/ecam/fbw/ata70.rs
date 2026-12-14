@@ -907,7 +907,11 @@ pub fn wire(v: &mut Vec<FbwProc>) {
             any(vec![lever_between_cl_and_mct(1), lever_between_cl_and_mct(2), lever_between_cl_and_mct(3), lever_between_cl_and_mct(4)]),
             "at least one thrust lever is set between the CL/climb detent (22.9 deg) and the FLEX/MCT band (33.3 deg), FlyByWire's own detents (FwsFlightPhases.ts) and the FCOM's own first triggering clause (PRO-ABN-ECAM p.5860); the FCOM's second clause (a FADEC-selected take-off mode discrete) has no equivalent in this model and is not wired",
         )
-        .confirm(0.0)
+        // "Set" means left there: advancing the levers from idle to FLX
+        // passes through this band, by hand in 2-3 s (14 December take-off:
+        // 24.6 -> 30.1 -> 33.1 -> 35.0 deg one second apart), which raised
+        // the caution on every take-off at a 0 s confirm.
+        .confirm(5.0)
         .inhibit(&[phase::ELEC_PWR, phase::AT_OR_ABOVE_80_KT, phase::AT_OR_ABOVE_V1, phase::LIFT_OFF, phase::AT_OR_ABOVE_400_FT, phase::AT_OR_ABOVE_1500_FT, phase::AT_OR_BELOW_800_FT, phase::TOUCH_DOWN, phase::AT_OR_BELOW_80_KT, phase::ENGINES_SHUTDOWN]),
     );
 
@@ -946,7 +950,11 @@ pub fn wire(v: &mut Vec<FbwProc>) {
                 var(&format!("A32NX_ENG_{eng}_REV_POSITION_DISAGREE")).on(),
                 "FCOM p.5826: one thrust reverser is failed; the sleeve disagrees with its command",
             )
-            .confirm(3.0)
+            // Longer than a healthy sleeve's own 3 s deploy/stow transit
+            // (`thrust_reverser::DEPLOY_TIME_S`), during which position and
+            // command disagree by design: at 3.0 s every landing raised
+            // ENG 2+3 REVERSER FAULT (14 December, 2:55:50).
+            .confirm(6.0)
             .inhibit(&[3, 4, 5, 6, 7]),
         );
         v.push(

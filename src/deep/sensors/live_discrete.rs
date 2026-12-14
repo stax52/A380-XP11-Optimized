@@ -687,6 +687,13 @@ pub struct DiscreteSensors {
     /// goes through [`BRAKE_WHEEL_INDEX`], which only covers the sixteen
     /// braked main wheels.
     nose_tyre_pressure: Vec<LivePressure>,
+    /// The pressure monitoring computer's view of each transducer above
+    /// (main wheels then the nose pair): the reading corrected to the 15 C
+    /// service temperature with that tyre's own gas temperature, so a tyre
+    /// that has only cooled in the gear bay does not read as one that has
+    /// lost gas (14 December: nose tyres at -13 C in cruise read 10 % low
+    /// and raised WHEEL TIRE PRESS LO with nothing leaking).
+    tyre_tpis_pa: [f64; 18],
     hyd_quantity: Vec<LiveFloat>,
     core_pickups: Vec<LiveSpeedPickup>,
     vibration: Vec<LiveVibration>,
@@ -1223,6 +1230,7 @@ impl DiscreteSensors {
             t25,
             tyre_pressure,
             nose_tyre_pressure,
+            tyre_tpis_pa: [crate::physics::tyre::COLD_PRESSURE_PA; 18],
             hyd_quantity,
             core_pickups,
             vibration,
@@ -1518,6 +1526,13 @@ impl DiscreteSensors {
         for (n, s) in self.nose_tyre_pressure.iter_mut().enumerate() {
             s.step(truth.tyre_pressure_pa[crate::physics::tyre::BRAKED_WHEELS + n], faults, dt);
         }
+        let to_15c = |reading_pa: f64, temp_c: f64| reading_pa * crate::physics::tyre::COLD_TEMP_K / (temp_c + 273.15).max(150.0);
+        for (w, s) in self.tyre_pressure.iter().enumerate().take(16) {
+            self.tyre_tpis_pa[w] = to_15c(s.reading_pa, truth.tyre_temp_c[BRAKE_WHEEL_INDEX[w]]);
+        }
+        for (n, s) in self.nose_tyre_pressure.iter().enumerate().take(2) {
+            self.tyre_tpis_pa[16 + n] = to_15c(s.reading_pa, truth.tyre_temp_c[crate::physics::tyre::BRAKED_WHEELS + n]);
+        }
         for s in &mut self.cabin_absolute {
             s.step(truth.cabin_pressure_pa, faults, dt);
         }
@@ -1654,6 +1669,12 @@ impl DiscreteSensors {
             .chain(&self.nose_tyre_pressure)
         {
             out(&s.var, s.reading_pa);
+        }
+        for w in 0..self.tyre_pressure.len().min(16) {
+            out(&format!("DEEP_TYRE_PRESSURE_TPIS_PA:{}", w + 1), self.tyre_tpis_pa[w]);
+        }
+        for n in 0..self.nose_tyre_pressure.len().min(2) {
+            out(&format!("DEEP_TYRE_PRESSURE_TPIS_PA:NOSE_{}", n + 1), self.tyre_tpis_pa[16 + n]);
         }
         // 213800016 CAB PRESS SENSORS FAULT (E-AIR-DESIGN.md): each CPC's
         // own transducer validity, built from the already-registered

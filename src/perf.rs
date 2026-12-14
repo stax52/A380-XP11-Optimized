@@ -79,6 +79,7 @@ fn memory_report() {
         parts.push(census);
     }
     crate::mem_census::start();
+    #[cfg(feature = "native-displays")]
     if let Some(log) = crate::native_displays::inputs::log_stats() {
         parts.push(format!("native screens' input log {log}"));
     }

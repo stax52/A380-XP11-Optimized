@@ -161,7 +161,7 @@ const TYRE_LOW_PA: f64 = 0.9 * crate::physics::tyre::COLD_PRESSURE_PA;
 /// test; `Area::publish` is a pure read of an area's own state, so the
 /// areas built here are discarded with no effect.
 fn tyre_pressure_vars() -> Vec<String> {
-    let mut v: Vec<String> = crate::deep::live::all_areas().published_names().into_iter().filter(|n| n.contains("DEEP_TYRE_PRESSURE_SENSED_PA:")).collect();
+    let mut v: Vec<String> = crate::deep::live::all_areas().published_names().into_iter().filter(|n| n.contains("DEEP_TYRE_PRESSURE_TPIS_PA:")).collect();
     v.sort();
     v.dedup();
     v
@@ -274,7 +274,7 @@ pub fn wire(v: &mut Vec<FbwProc>) {
             Level::Caution,
             sd_page::WHEEL,
             any(tyre_pressure_vars().iter().map(|n| var(n).lt(TYRE_LOW_PA)).collect()),
-            "any wheel's own pressure transducer reading more than 10 % below the cold service pressure physics::tyre models",
+            "any wheel's own pressure transducer reading, corrected to 15 C with that tyre's gas temperature as the pressure monitoring computer does, more than 10 % below the cold service pressure physics::tyre models: a tyre that has only cooled in the gear bay still holds its gas",
         )
         // 10 s: a transducer reading is already filtered by
         // `deep::sensors`, and a tyre cannot lose a tenth of its gas in a

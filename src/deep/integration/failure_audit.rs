@@ -171,6 +171,7 @@ fn cruise() -> Truth {
         // matching `Truth::default()`'s own value for this field.
         fuel_tank_quantity_gal: None,
         tyre_pressure_pa: [1_550_000.0; crate::physics::tyre::WHEELS],
+        tyre_temp_c: [15.0; crate::physics::tyre::WHEELS],
         engine_oil_pressure_pa: [3.1e5; 4],
         engine_oil_temp_c: [85.0; 4],
         // Tanks serviced full; nothing has consumed a measurable

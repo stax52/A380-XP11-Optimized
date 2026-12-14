@@ -180,6 +180,9 @@ pub struct Truth {
     /// still indexes the wheel it always did -- then 16..18 the nose pair
     /// and 18..22 the two body legs' unbraked rear axles.
     pub tyre_pressure_pa: [f64; crate::physics::tyre::WHEELS],
+    /// Each tyre's gas temperature, C, same order as `tyre_pressure_pa`
+    /// (`physics::tyre`'s `TYRE_TEMPERATURE_C:n`).
+    pub tyre_temp_c: [f64; crate::physics::tyre::WHEELS],
     /// True mechanical open fraction per door, 0 shut .. 1 fully open.
     /// Not a latch indication -- a proximity sensor driven off a latch
     /// would be sensing another sensor.
@@ -770,6 +773,7 @@ impl Default for Truth {
             // A cold aircraft's tyres sit at their service pressure; zero
             // would read as twenty-two flat tyres before the first frame.
             tyre_pressure_pa: [crate::physics::tyre::COLD_PRESSURE_PA; crate::physics::tyre::WHEELS],
+            tyre_temp_c: [crate::physics::tyre::COLD_TEMP_K - 273.15; crate::physics::tyre::WHEELS],
             // A cold engine's oil sits at ambient with the pump stopped,
             // in a tank that was serviced full before the aircraft was
             // handed over -- an empty one would read as four engines that

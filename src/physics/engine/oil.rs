@@ -151,6 +151,13 @@ const LEAK_REFERENCE_PSI: f64 = 80.0;
 const PUMP_INLET_UNCOVERS_FRACTION: f64 = 0.15;
 /// Fuel-cooled oil cooler effectiveness (GENERIC).
 const FCOC_EFFECTIVENESS: f64 = 0.8;
+/// The FCOC's thermostatic oil bypass: oil leaving the cooler is not taken
+/// below this, the valve sending the rest of the flow round the core
+/// (**GENERIC**, a usual oil-cooler bypass setting). Without it, idle to
+/// go-around power with -9 C fuel took the supply oil from 89 C to about
+/// 11 C in one frame: thick oil, filter bypass, ENG 1+2+4 OIL FILTER
+/// CLOGGED on 14 December's approach.
+const FCOC_BYPASS_OIL_K: f64 = 273.15 + 70.0;
 /// Air-cooled oil cooler: effectiveness, the fan air it takes fully open as
 /// a fraction of the bypass flow, and the EEC's schedule: start opening at
 /// these fuel and oil temperatures, fully open this far above (GENERIC).
@@ -314,7 +321,11 @@ impl OilSystem {
         // ---- Coolers, tank to chambers.
         let oil_capacity = pump * OIL_DENSITY * OIL_CP; // W/K through the pump
         let fuel_capacity = s.fuel_kg_s.max(0.0) * FUEL_CP;
-        let fcoc_w = FCOC_EFFECTIVENESS * oil_capacity.min(fuel_capacity) * (self.tank_k - s.fuel_k);
+        let fcoc_full_w = FCOC_EFFECTIVENESS * oil_capacity.min(fuel_capacity) * (self.tank_k - s.fuel_k);
+        // The bypass valve keeps the cooler from taking the oil below
+        // `FCOC_BYPASS_OIL_K` (oil already colder than that goes round it).
+        let fcoc_limit_w = (oil_capacity * (self.tank_k - FCOC_BYPASS_OIL_K)).max(0.0);
+        let fcoc_w = if fcoc_full_w > 0.0 { fcoc_full_w.min(fcoc_limit_w) } else { fcoc_full_w };
         let after_fcoc = if oil_capacity > 0.0 { self.tank_k - fcoc_w / oil_capacity } else { self.tank_k };
         let fuel_out_k = if fuel_capacity > 0.0 { s.fuel_k + fcoc_w / fuel_capacity } else { s.fuel_k };
         let open = |t: f64, from: f64| ((t - from) / ACOC_SPAN_K).clamp(0.0, 1.0);
@@ -444,6 +455,26 @@ mod tests {
         let (_, p, bypassed, relief) = OilSystem::hydraulics(PUMP_DESIGN_M3_S * 0.62, 263.15, &OilFaults::default());
         assert!(relief && bypassed, "{p:.1} psi");
         assert!(p > 100.0);
+    }
+
+    /// 14 December approach: a long cruise left the fuel at -9 C, and the
+    /// thrust went from idle to go-around power at 2,000 ft. Warm oil must
+    /// not come out of the fuel cooler cold enough to open the filter bypass.
+    #[test]
+    fn a_thrust_surge_on_cold_fuel_does_not_chill_the_oil_into_the_filter_bypass() {
+        let mut oil = OilSystem::new(363.15);
+        let mut idle = surroundings(0.64);
+        idle.fuel_k = 264.0;
+        idle.fuel_kg_s = 0.15;
+        settle(&mut oil, &idle, &OilFaults::default(), 600.0);
+        let mut surge = surroundings(1.0);
+        surge.fuel_k = 264.0;
+        surge.fuel_kg_s = 2.5;
+        for _ in 0..(30.0 / surge.dt_s) as usize {
+            let out = oil.step(&surge, &OilFaults::default());
+            assert!(!out.filter_bypassed, "supply {:.1} C, tank {:.1} C", out.supply_k - 273.15, out.temp_k - 273.15);
+            assert!(out.supply_k >= FCOC_BYPASS_OIL_K - 1.0 || out.supply_k >= out.temp_k - 1.0);
+        }
     }
 
     #[test]

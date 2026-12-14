@@ -510,6 +510,8 @@ struct Ids {
     /// per-wheel nitrogen model -- all 22 wheels, in that model's own
     /// index order (`physics::tyre::WHEEL_NAMES`).
     tyre_pressure_pa: [VariableIdentifier; tyre::WHEELS],
+    /// `TYRE_TEMPERATURE_C:n`, the same model's gas temperature per wheel.
+    tyre_temp_c: [VariableIdentifier; tyre::WHEELS],
     /// `INTERACTIVE POINT OPEN:p`, percent, one per [`DOOR_NAMES`] entry:
     /// where `src/doors.rs`'s own door model has that door this frame.
     door_open_percent: [VariableIdentifier; DOOR_NAMES.len()],
@@ -761,6 +763,7 @@ impl DeepLayer {
             body_rate_roll_raw: vars.get("BODY_RATE_ROLL_RAW".to_owned()),
             hydraulic_pressure_psi: ["GREEN", "YELLOW"].map(|c| vars.get(format!("HYD_{c}_SYSTEM_1_SECTION_PRESSURE"))),
             tyre_pressure_pa: std::array::from_fn(|i| vars.get(format!("TYRE_PRESSURE_PA:{}", i + 1))),
+            tyre_temp_c: std::array::from_fn(|i| vars.get(format!("TYRE_TEMPERATURE_C:{}", i + 1))),
             door_open_percent: DOOR_POINTS.map(|p| vars.get(format!("INTERACTIVE POINT OPEN:{p}"))),
             fuel_tank_quantity: std::array::from_fn(|i| vars.get(format!("FUEL_TANK_QUANTITY_{}", i + 1))),
             fdac_channel_failure: [1, 2].map(|n| [1, 2].map(|c| vars.get(format!("COND_FDAC_{n}_CHANNEL_{c}_FAILURE")))),
@@ -1270,6 +1273,16 @@ impl DeepLayer {
                     p
                 } else {
                     default.tyre_pressure_pa[i]
+                }
+            }),
+            // Unwritten (zero) reads as the service temperature, as an
+            // unwritten pressure reads as the service pressure above.
+            tyre_temp_c: std::array::from_fn(|i| {
+                let t = vars.read(&self.ids.tyre_temp_c[i]);
+                if t.is_finite() && t != 0.0 {
+                    t
+                } else {
+                    default.tyre_temp_c[i]
                 }
             }),
             apu_running: vars.read(&self.ids.apu_available) != 0.0,

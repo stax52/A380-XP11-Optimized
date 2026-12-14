@@ -2416,6 +2416,45 @@ pub(crate) mod tests {
         assert!(energized > 0);
     }
 
+    /// Every kept session (6, 9, 11, 13 and 14 December) shows PRIM 1's
+    /// law status word stuck at pitch ALTN 1B from power-up to shutdown
+    /// (bits 16-18 = 0,1,1, cpp `MATLABFunction_h`): ECAM's
+    /// "F/CTL ALTN LAW (PROT LOST)" at the first engine start. Healthy,
+    /// powered computers on the ground and in the air must report normal law.
+    #[test]
+    fn healthy_prims_report_normal_law_on_the_ground_and_in_flight() {
+        for (on_ground, ias, ra) in [(true, 0f32, 0f32), (false, 250., 5000.)] {
+            let mut rig = Rig::new(on_ground, ias, ra);
+            rig.run(400);
+            let l = rig.prims.prim_fctl_logic_outputs()[0];
+            let d = rig.prims.prims[0].diagnostics();
+            println!(
+                "on_ground {on_ground}: pitch cap {} active {} lateral cap {} active {}; elev avail {} {} {}, ths {}, ail {} {} {} {}; \
+                 triple adr {} triple ir {} sfcc lost {} all ra fail {} abnormal {}",
+                l.pitch_law_capability,
+                l.active_pitch_law,
+                l.lateral_law_capability,
+                l.active_lateral_law,
+                l.elevator_1_avail,
+                l.elevator_2_avail,
+                l.elevator_3_avail,
+                l.ths_avail,
+                l.left_aileron_1_avail,
+                l.left_aileron_2_avail,
+                l.right_aileron_1_avail,
+                l.right_aileron_2_avail,
+                d.triple_adr_failure,
+                d.triple_ir_failure,
+                d.all_sfcc_lost,
+                d.all_ra_failure,
+                l.abnormal_condition_law_active
+            );
+            // a380_pitch_efcs_law::NormalLaw = 0 (A380PrimComputerFctl_types.h).
+            assert_eq!(l.pitch_law_capability, 0, "on_ground {on_ground}: pitch law capability");
+            assert_eq!(l.active_pitch_law, 0, "on_ground {on_ground}: active pitch law");
+        }
+    }
+
     #[test]
     fn unpowered_prims_are_silent() {
         let mut rig = Rig::new(true, 0., 0.);

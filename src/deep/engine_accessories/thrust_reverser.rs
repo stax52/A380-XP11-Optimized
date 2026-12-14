@@ -35,6 +35,11 @@ const UNCOMMANDED_DEPLOY_TIME_S: f64 = 20.0;
 const UNCOMMANDED_DRIFT_RATE: f64 = 1.0 / UNCOMMANDED_DEPLOY_TIME_S;
 /// Sleeve position above which it reads as an uncommanded deployment.
 const UNCOMMANDED_THRESHOLD: f64 = 0.05;
+/// How long a sleeve that is retracting after the reverse lever came back
+/// may stay unstowed before that reads as uncommanded, s: a full healthy
+/// stow plus margin (**GENERIC**). Without it every landing's normal stow
+/// raised ENG 2+3 REVERSER UNLOCKED (14 December, 2:55:50).
+const STOW_GRACE_S: f64 = 2.0 * DEPLOY_TIME_S;
 
 /// One lock's fault state, 0 (healthy) .. 1 (fully failed).
 #[derive(Clone, Copy, Debug, Default)]
@@ -71,6 +76,8 @@ pub struct ReverserFaults {
 #[derive(Clone, Copy, Debug)]
 pub struct ThrustReverser {
     position: f64,
+    /// Time since the deploy command went away with the sleeve still out, s.
+    stowing_s: f64,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -96,7 +103,7 @@ pub struct ReverserState {
 
 impl ThrustReverser {
     pub fn new() -> Self {
-        Self { position: 0.0 }
+        Self { position: 0.0, stowing_s: 0.0 }
     }
 
     pub fn position(&self) -> f64 {
@@ -146,11 +153,20 @@ impl ThrustReverser {
             let rate = if error < 0.0 { BASE_ACTUATOR_RATE } else { UNCOMMANDED_DRIFT_RATE };
             (error, rate * hyd * actuator_ok * dt)
         };
+        let before = self.position;
         self.position = (self.position + error.clamp(-max_step, max_step)).clamp(0.0, 1.0);
+
+        // Not commanded and out: an ordinary stow (moving in, within
+        // `STOW_GRACE_S` of the lever coming back) is not an uncommanded
+        // deployment; creeping out, or still out after the grace, is.
+        let out = !commanded_deploy && self.position > UNCOMMANDED_THRESHOLD;
+        self.stowing_s = if out { self.stowing_s + dt } else { 0.0 };
+        let creeping_out = self.position > before + 1e-9;
+        let uncommanded_deployment = out && (creeping_out || self.stowing_s > STOW_GRACE_S);
 
         ReverserState {
             position: self.position,
-            uncommanded_deployment: !commanded_deploy && self.position > UNCOMMANDED_THRESHOLD,
+            uncommanded_deployment,
             control_fault_active: faults.control_fault > 0.0,
             lock_degraded_count,
         }
@@ -228,6 +244,29 @@ mod tests {
         let mut rev = ThrustReverser::new();
         let s = run(&mut rev, true, 0.0, &ReverserFaults::default(), DEPLOY_TIME_S * 2.0);
         assert_eq!(s.position, 0.0);
+    }
+
+    #[test]
+    fn a_normal_stow_after_reverse_thrust_is_not_uncommanded() {
+        let mut rev = ThrustReverser::new();
+        run(&mut rev, true, 1.0, &ReverserFaults::default(), DEPLOY_TIME_S * 1.5);
+        let dt = 0.05;
+        for _ in 0..(DEPLOY_TIME_S * 2.0 / dt) as usize {
+            let s = rev.step(false, 1.0, &ReverserFaults::default(), dt);
+            assert!(!s.uncommanded_deployment, "stowing at {}", s.position);
+        }
+        assert_eq!(rev.position(), 0.0);
+    }
+
+    #[test]
+    fn a_sleeve_that_cannot_stow_reads_uncommanded_after_the_grace() {
+        let mut rev = ThrustReverser::new();
+        run(&mut rev, true, 1.0, &ReverserFaults::default(), DEPLOY_TIME_S * 1.5);
+        let jammed = ReverserFaults { actuator_jam: 1.0, ..Default::default() };
+        let early = run(&mut rev, false, 1.0, &jammed, STOW_GRACE_S * 0.5);
+        assert!(!early.uncommanded_deployment);
+        let late = run(&mut rev, false, 1.0, &jammed, STOW_GRACE_S);
+        assert!(late.uncommanded_deployment, "still fully out {} s after the lever came back", STOW_GRACE_S * 1.5);
     }
 
     #[test]

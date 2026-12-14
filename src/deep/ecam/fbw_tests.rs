@@ -696,6 +696,28 @@ fn wheel_tire_press_lo_fires_on_a_soft_tyre_and_not_on_a_serviced_one() {
     assert!(holds(&p.trigger, &flat), "a tyre 20 % down must raise WHEEL TIRE PRESS LO");
 }
 
+/// 14 December, FL400: the nose tyres had cooled to -13 C in the gear bay,
+/// their gas all still there, and read 10 % under the 15 C service
+/// pressure -- WHEEL TIRE PRESS LO for an hour. Cooling is not a leak; a
+/// cold tyre that has also lost gas still is.
+#[test]
+fn wheel_tire_press_lo_ignores_a_cold_soaked_tyre_but_not_a_cold_leaking_one() {
+    let cold_k = 273.15 - 13.0;
+    let mut cruise = Truth { dt_s: 0.1, on_ground: false, ..Truth::default() };
+    for i in 0..crate::physics::tyre::WHEELS {
+        cruise.tyre_temp_c[i] = cold_k - 273.15;
+        cruise.tyre_pressure_pa[i] = crate::physics::tyre::COLD_PRESSURE_PA * cold_k / crate::physics::tyre::COLD_TEMP_K;
+    }
+    let mut leaking = cruise.clone();
+    leaking.tyre_pressure_pa[crate::physics::tyre::BRAKED_WHEELS] *= 0.85;
+    let soaked = run(cruise, &Faults::default(), 20);
+    let leak = run(leaking, &Faults::default(), 20);
+
+    let p = wiring(320_800_063);
+    assert!(!holds(&p.trigger, &soaked), "a tyre that has only cooled must not raise WHEEL TIRE PRESS LO");
+    assert!(holds(&p.trigger, &leak), "a cold nose tyre 15 % short of gas must still raise it");
+}
+
 #[test]
 fn fuel_trim_pump_fault_separates_one_failed_pump_from_both() {
     let cruise = Truth { dt_s: 0.5, on_ground: false, engine_running: [true; 4], ..Truth::default() };

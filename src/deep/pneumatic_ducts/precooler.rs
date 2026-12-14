@@ -94,11 +94,28 @@ pub struct PrecoolerOutputs {
 pub struct Precooler {
     fav_open: f64,
     frozen_reading_c: f64,
+    /// The core's own outlet temperature, K (NaN until the first tick):
+    /// the finned metal core has thermal mass, so the outlet follows a
+    /// change in the hot inlet over seconds, not in one frame.
+    core_outlet_k: f64,
 }
 
 impl Precooler {
-    /// Cited: `a380_systems/pneumatic.rs:1018`'s `Precooler::new(180. * 2.)`.
-    const UA_W_K: f64 = 360.0;
+    /// FlyByWire's `a380_systems/pneumatic.rs:1018` passes `180. * 2.`, the
+    /// upper end of the air-to-air heat-transfer *coefficient* it cites
+    /// (60-180 W/(m^2*K)) times 2 m^2. A plate-fin precooler core has far
+    /// more wetted area than that (**GENERIC**: ~17 m^2 here), and at 360
+    /// W/K the precooler could not hold HP bleed air below the 257 C trip
+    /// above about 1.5 kg/s: on 14 December the engine 1 and 3 outlets sat
+    /// at 260-274 C for 40 s after their HP valves opened at FL370
+    /// (AIR ENG 1+3 BLEED FAULT). 3000 W/K holds 3.5 kg/s of 335 C HP air
+    /// near 225 C with the FAV open.
+    const UA_W_K: f64 = 3000.0;
+    /// **GENERIC** core thermal time constant, s (metal mass of a finned
+    /// core over its conductance). Also what keeps the one-tick-delayed
+    /// proportional FAV loop from hunting at long frames with the larger
+    /// `UA_W_K`.
+    const CORE_TIME_CONSTANT_S: f64 = 4.0;
     /// **GENERIC**: a badly fouled core loses up to 80% of its clean
     /// conductance (representative of a heavily scaled air-to-air cooler;
     /// no A380-specific figure is public).
@@ -144,7 +161,7 @@ impl Precooler {
     const FAV_ACTUATOR_TIME_CONSTANT_S: f64 = 3.0;
 
     pub fn new() -> Self {
-        Self { fav_open: 0.0, frozen_reading_c: 15.0 }
+        Self { fav_open: 0.0, frozen_reading_c: 15.0, core_outlet_k: f64::NAN }
     }
 
     /// One tick. `source_temp_k` is the hot bleed condition arriving at the
@@ -171,7 +188,7 @@ impl Precooler {
         let c_hot = mdot_hot * CP;
         let c_cold = mdot_cold * CP;
 
-        let outlet_temp_k = if c_hot <= 1e-9 || c_cold <= 1e-9 {
+        let exchanged_k = if c_hot <= 1e-9 || c_cold <= 1e-9 {
             source_temp_k // no flow (either side): nothing to exchange
         } else {
             let c_min = c_hot.min(c_cold);
@@ -187,6 +204,15 @@ impl Precooler {
             let q_w = effectiveness * c_min * (source_temp_k - fan_air_k).max(0.0);
             (source_temp_k - q_w / c_hot).max(fan_air_k)
         };
+        // The core's thermal mass: the outlet approaches what the exchange
+        // gives with `CORE_TIME_CONSTANT_S`, starting from it on the first
+        // tick (nothing to lag behind yet).
+        let outlet_temp_k = if self.core_outlet_k.is_finite() && c_hot > 1e-9 {
+            exchanged_k + (self.core_outlet_k - exchanged_k) * (-dt_s.max(0.0) / Self::CORE_TIME_CONSTANT_S).exp()
+        } else {
+            exchanged_k
+        };
+        self.core_outlet_k = outlet_temp_k;
 
         // Sensor: freeze the last good reading once faulted, matching the
         // "the sensor lies, the isolation logic still acts on what it is
@@ -301,9 +327,39 @@ mod tests {
         // at a cool reading must still trip the hard overtemperature path.
         let mut hot_but_blind = Precooler::new();
         hot_but_blind.step(1.0, 473.15, 0.0, 0.0, 288.15, &PrecoolerFaults::default()); // freeze a cool reading first
-        let out = hot_but_blind.step(1.0, 600.0, 0.5, 60.0, 288.15, &faults);
-        assert!(out.overtemp_active);
+        // The core takes a few seconds to heat through; the blind sensor
+        // never asks for cooling, so only the true-temperature trip can.
+        let tripped = (0..20).map(|_| hot_but_blind.step(1.0, 600.0, 0.5, 60.0, 288.15, &faults)).find(|o| o.overtemp_active);
+        let out = tripped.expect("the true outlet must reach the trip");
         assert!(out.fav_open >= 0.0); // fav_open reported is this tick's *used* value; next tick will be commanded 1.0
+    }
+
+    /// 14 December, FL370 climb: engines 1 and 3 switched from IP to HP
+    /// bleed (precooler inlet 170 C -> 335 C within ~8 s) while carrying
+    /// the larger share of the bleed demand. The precooler must keep the
+    /// outlet under the 257 C trip through the switch-over and settle
+    /// near its 200 C target, at the plugin's frame rate and at a long
+    /// stutter frame alike.
+    #[test]
+    fn an_ip_to_hp_switchover_at_cruise_bleed_flow_does_not_trip() {
+        for dt in [0.04, 0.25] {
+            for flow in [0.3, 1.5, 3.0] {
+                let mut p = Precooler::new();
+                let mut peak: f64 = 0.0;
+                let mut last = PrecoolerOutputs::default();
+                let steps = (150.0 / dt) as usize;
+                for k in 0..steps {
+                    let t = k as f64 * dt;
+                    let inlet_c = if t < 20.0 { 170.0 } else { 170.0 + 165.0 * ((t - 20.0) / 8.0).min(1.0) };
+                    last = p.step(dt, inlet_c + 273.15, flow, 290.0, 253.15, &PrecoolerFaults::default());
+                    assert!(!last.overtemp_active, "dt {dt} flow {flow}: tripped at {t:.1} s");
+                    peak = peak.max(last.outlet_temp_k - 273.15);
+                }
+                let settled = last.outlet_temp_k - 273.15;
+                assert!(peak < 245.0, "dt {dt} flow {flow}: peak {peak}");
+                assert!((195.0..235.0).contains(&settled), "dt {dt} flow {flow}: settled {settled}");
+            }
+        }
     }
 
     #[test]
