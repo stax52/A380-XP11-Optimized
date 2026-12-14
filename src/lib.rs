@@ -4518,6 +4518,14 @@ fn vertical_speed_probe(vars: &mut Vars, xplm: &Xplm, delta: f64) {
 
 fn log_flex_inputs(vars: &mut Vars, xplm: &Xplm) {
     let raw = |name: &str| xplm.find(name).map_or(f64::NAN, |d| xplm.get_f(d) as f64);
+    // Every frame only while the load is moving away from 1 g or a wheel is on the ground
+    // (touchdowns, turbulence), otherwise once a second: it was every frame for the whole
+    // flight, 242,000 lines and 19% of Log.txt on the 14 December flight.
+    static FRAMES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let quiet = (raw("sim/flightmodel/forces/g_nrml") - 1.0).abs() < 0.25 && raw("sim/flightmodel/failures/onground_any") < 0.5;
+    if quiet && FRAMES.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % 20 != 0 {
+        return;
+    }
     let mut var = |name: &str| {
         let id = vars.get(name.to_owned());
         vars.read(&id)

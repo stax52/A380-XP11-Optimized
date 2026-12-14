@@ -22,6 +22,10 @@ const ND_MAP_QUERIES: [&str; 2] = [
     "?projection=EPSG:4326&format=geojson&exclude=&include=aerodromereferencepoint",
 ];
 const ND_MAP_REFEED_MS: f64 = 10_000.0;
+/// After an airport's ND map fails to load, how long before asking again. It was every frame:
+/// the 14 December flight asked 548,000 times for two airports without map data, reading the
+/// data folder each time and filling 71% of Log.txt.
+const ND_MAP_RETRY_MS: f64 = 60_000.0;
 const FEATURE_TYPES: [&str; 4] = ["runwaythreshold", "taxiwayguidanceline", "parkingstandlocation", "deicingarea"];
 
 pub enum Fetch {
@@ -259,6 +263,8 @@ pub struct OansHost {
     pending_map_data: Option<String>,
     nd_maps: std::collections::HashMap<String, Vec<(String, String)>>,
     nd_maps_ms: f64,
+    /// Airports whose ND map failed: time left before trying again, and whether it was logged.
+    nd_map_retry: std::collections::HashMap<String, (f64, bool)>,
     since_panel_ms: f64,
     last_fms_landing: Option<Option<String>>,
     pan_seq: u32,
@@ -297,6 +303,7 @@ impl OansHost {
             pending_map_data: None,
             nd_maps: Default::default(),
             nd_maps_ms: 0.0,
+            nd_map_retry: Default::default(),
             since_panel_ms: PANEL_PERIOD_MS,
             last_fms_landing: None,
             pan_seq: 0,
@@ -423,18 +430,38 @@ impl OansHost {
     }
 
     fn feed_nd_maps(&mut self, io: &mut dyn HostIo, delta_ms: f64) {
-        let wanted: Vec<String> = self.shown.iter().flatten().filter(|icao| !self.nd_maps.contains_key(*icao)).cloned().collect();
+        for (left, _) in self.nd_map_retry.values_mut() {
+            *left -= delta_ms;
+        }
+        let wanted: Vec<String> = self
+            .shown
+            .iter()
+            .flatten()
+            .filter(|icao| !self.nd_maps.contains_key(*icao) && self.nd_map_retry.get(*icao).is_none_or(|(left, _)| *left <= 0.0))
+            .cloned()
+            .collect();
         for icao in wanted {
             let mut got = Vec::new();
+            let mut failed = None;
             for q in ND_MAP_QUERIES {
                 let pq = format!("/v1/{icao}{q}");
                 match io.amdb(&pq) {
                     Fetch::Ready(t) => got.push((pq, t)),
                     Fetch::Pending => {}
-                    Fetch::Failed => crate::log(&format!("oans: {icao} map fetch failed ({pq})")),
+                    Fetch::Failed => failed = Some(pq),
                 }
             }
+            if let Some(pq) = failed {
+                let (left, logged) = self.nd_map_retry.entry(icao.clone()).or_insert((0.0, false));
+                *left = ND_MAP_RETRY_MS;
+                if !*logged {
+                    *logged = true;
+                    crate::log(&format!("oans: {icao} map fetch failed ({pq}); asking again every {} s", ND_MAP_RETRY_MS / 1000.0));
+                }
+                continue;
+            }
             if got.len() == ND_MAP_QUERIES.len() {
+                self.nd_map_retry.remove(&icao);
                 crate::log(&format!("oans: {icao} map handed to the NDs ({} bytes)", got.iter().map(|(_, t)| t.len()).sum::<usize>()));
                 for (pq, t) in &got {
                     io.to_displays(pq, t);
