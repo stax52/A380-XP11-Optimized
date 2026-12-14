@@ -12,8 +12,8 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: xp11-v116-fuel-balance-win
-          run-id: 49344981250
+          name: xp11-v117-ecam-win
+          run-id: 49415252870
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: plugin
       - name: Commit the builds to tmp/xp11-pitch-trim-build
@@ -22,11 +22,11 @@ jobs:
           ls -la plugin
           (cd plugin && sha256sum win.xpl && cat SHA256.txt)
           mkdir pub
-          (cd plugin && zip -9 -q ../pub/xp11-v116-fuel-balance-win.zip win.xpl README.txt SHA256.txt)
+          (cd plugin && zip -9 -q ../pub/xp11-v117-ecam-win.zip win.xpl README.txt SHA256.txt)
           cd pub
           git init -q -b tmp/xp11-pitch-trim-build
           git config user.name "github-actions"
           git config user.email "github-actions@users.noreply.github.com"
           git add -A
-          git commit -q -m "Temporary: XP11 v1.16 plugin (run 49344981250)"
+          git commit -q -m "Temporary: XP11 v1.17 plugin (run 49415252870)"
           git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" tmp/xp11-pitch-trim-build
