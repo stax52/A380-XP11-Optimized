@@ -1,0 +1,86 @@
+name: Temporary - measure the engine nacelles in the released exterior model
+on:
+  push:
+    branches: [tmp/engine-geometry]
+permissions:
+  contents: write
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Download the release and measure
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p dl obj pub
+          api=https://api.github.com/repos/Vihaan2012-cmyk/A380-For-X-Plane-12-Based-on-The-FBW-A380/releases
+          curl -fsSL "$api?per_page=5" > releases.json
+          python3 - <<'PY' > pub/releases.txt
+          import json
+          for r in json.load(open('releases.json')):
+              print(r['tag_name'], r['published_at'])
+              for a in r['assets']: print('   ', a['name'], a['size'])
+          PY
+          cat pub/releases.txt
+          python3 - <<'PY' > urls.txt
+          import json
+          rs = json.load(open('releases.json'))
+          r = rs[0]
+          for a in r['assets']:
+              n = a['name']
+              if n.endswith('.zip') and 'texture' not in n.lower() and 'xp11' not in n.lower():
+                  print(a['browser_download_url'])
+          PY
+          cat urls.txt
+          while read -r u; do
+            f="dl/$(basename "$u")"
+            curl -fsSL --retry 3 -o "$f" "$u"
+            unzip -l "$f" | grep -i "objects/a380_exterior_0[0-9][0-9].*\.obj$" | awk '{print $4}' > list.txt || true
+            if [ -s list.txt ]; then unzip -q -o "$f" $(cat list.txt) -d obj; fi
+            rm -f "$f"
+          done < urls.txt
+          find obj -name "*.obj" | wc -l
+          python3 - <<'PY' > pub/nacelles.txt
+          import glob, os, math, collections
+          engines = {1: (-25.603, -0.457, 3.048), 2: (-14.478, -1.219, -4.572), 3: (14.478, -1.219, -4.572), 4: (25.603, -0.457, 3.048)}
+          per_obj = collections.defaultdict(lambda: collections.defaultdict(list))
+          for path in sorted(glob.glob('obj/**/*.obj', recursive=True)):
+              name = os.path.basename(path)
+              with open(path, errors='replace') as fh:
+                  for line in fh:
+                      if not line.startswith('VT'): continue
+                      p = line.split()
+                      try: x, y, z = float(p[1]), float(p[2]), float(p[3])
+                      except Exception: continue
+                      for e, (ex, ey, ez) in engines.items():
+                          if abs(x - ex) < 2.6 and -4.5 < y - ey < 3.5 and -12 < z - ez < 14:
+                              per_obj[name][e].append((x, y, z))
+          print('engine location points (m, x right, y up, z aft):', engines)
+          for name in sorted(per_obj):
+              for e in sorted(per_obj[name]):
+                  v = per_obj[name][e]
+                  zs = [p[2] for p in v]
+                  print(f'{name} engine {e}: {len(v)} vertices, z {min(zs):.3f} .. {max(zs):.3f} (location z {engines[e][2]})')
+          # Radius profile along z for each engine, all objects together.
+          for e, (ex, ey, ez) in engines.items():
+              allv = [p for name in per_obj for p in per_obj[name].get(e, [])]
+              if not allv: continue
+              bins = collections.defaultdict(list)
+              for x, y, z in allv: bins[round((z - ez) / 0.25)].append((x, y))
+              print(f'\nengine {e} profile: dz from location point, vertex count, x span, y span, centre y')
+              for b in sorted(bins):
+                  pts = bins[b]
+                  xs = [p[0] for p in pts]; ys = [p[1] for p in pts]
+                  print(f'  dz {b*0.25:+6.2f}  n {len(pts):5d}  x {min(xs)-ex:+.2f}..{max(xs)-ex:+.2f}  y {min(ys)-ey:+.2f}..{max(ys)-ey:+.2f}  cy {(min(ys)+max(ys))/2-ey:+.2f}')
+          PY
+          head -60 pub/nacelles.txt
+          cd pub
+          git init -q -b tmp/engine-geometry-out
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Temporary: engine nacelle measurements"
+          git push -f "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" tmp/engine-geometry-out
