@@ -1,0 +1,61 @@
+v1.0.21 2026-12-14T08:19:06Z
+    fbw_a380_systems-mac.xpl 74439008
+v1.0.20 2026-12-12T10:54:15Z
+    fbw_a380_systems-mac.xpl 74439008
+v1.0.20-exp1 2026-12-13T04:41:10Z
+v1.0.15 2026-12-08T09:03:39Z
+    fbw_a380_systems-mac.xpl 74481312
+v1.0.15-exp1 2026-12-08T09:07:02Z
+v1.0.14 2026-12-08T03:26:28Z
+    fbw_a380_systems-mac.xpl 74033456
+v1.0.14-exp1 2026-12-08T03:29:59Z
+v1.0.13 2026-12-08T03:11:53Z
+v1.0.12 2026-12-02T09:45:19Z
+    fbw_a380_systems-mac.xpl 72792464
+v1.0.11 2026-12-01T14:27:08Z
+    fbw_a380_systems-mac.xpl 72630640
+v1.0.10 2026-12-01T12:56:26Z
+    fbw-a380x-xp-1.0.10-normals-4k-part1.zip 204865170
+    fbw_a380_systems-mac.xpl 72614112
+v1.0.5 2026-11-27T11:10:54Z
+    A380-for-X-Plane-12-Installer-0.2.6-x64.exe 87720155
+v1.0.4 2026-11-27T05:31:00Z
+    A380-for-X-Plane-12-Installer-0.2.5-x64.exe 87626504
+    fbw-a380x-xp11-1.0.4-part1.zip 51844908
+v1.0.3 2026-11-22T13:12:39Z
+    A380-for-X-Plane-12-Installer-0.2.4-x64.exe 87614612
+v1.0.2 2026-11-21T16:07:27Z
+    A380-for-X-Plane-12-Installer-0.2.4-x64.exe 87614612
+    fbw-a380x-xp-1.0.2-part1.zip 1038743055
+    fbw-a380x-xp-1.0.2-textures-1k-part1.zip 125594195
+    fbw-a380x-xp-1.0.2-textures-4k-part1.zip 165733570
+    fbw-a380x-xp-1.0.2-textures-8k-part1.zip 172766705
+v1.0.1 2026-11-21T06:59:53Z
+    A380-for-X-Plane-12-Installer-0.2.4-x64.exe 87614612
+    fbw-a380x-xp-1.0.1-part1.zip 52510084
+v1.0.0 2026-11-17T16:00:30Z
+    A380-for-X-Plane-12-Installer-0.2.4-x64.exe 87614612
+    fbw-a380x-xp-1.0.0-part1.zip 1036066553
+    fbw-a380x-xp-1.0.0-textures-1k-part1.zip 125594195
+    fbw-a380x-xp-1.0.0-textures-4k-part1.zip 165733570
+    fbw-a380x-xp-1.0.0-textures-8k-part1.zip 172766705
+    fbw-a380x-xp11-1.0.0-part1.zip 1446687637
+liveries 2026-10-29T11:54:45Z
+    Air.France.F-HPJA.4k.zip 115623221
+    Air.France.F-HPJE.4k.zip 115579033
+    Air.France.F-HPJI.4k.zip 117153577
+    Air.France.F-HPJJ.4k.zip 116306170
+    Emirates.A6-EDN.2K.zip 120701352
+    Emirates.A6-EDN.4K.zip 104561919
+    Emirates.A6-EVG.2K.zip 117772535
+    Emirates.A6-EVG.4K.zip 51631769
+    livery-asiana-airlines-hl7625-4k.zip 93148439
+    livery-asiana-airlines-hl7641-4k.zip 93339608
+    livery-british-airways-g-xlef-4k.zip 77784338
+    livery-china-southern-b-6138-4k.zip 89074575
+    livery-emirates-a6-ees-4k.zip 60885506
+    livery-emirates-a6-eet-4k.zip 58385475
+    livery-etihad-a6-api-4k.zip 54021118
+    livery-global-airlines-9h-globl-4k.zip 80541912
+    livery-korean-air-hl7614-50th-anniversary-4k.zip 94921818
+    livery-korean-air-hl7621-4k.zip 95318423
