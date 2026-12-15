@@ -274,7 +274,15 @@ def convert(p12, donor):
             out[k] = AIRFOILS[v]
     strip_drawn_geometry(out)
     hide_default_parts(out)
+    no_default_engine_effects(out)
     return out
+
+
+def no_default_engine_effects(out):
+    """X-Plane 11 skips the OBJs' own XP12 engine emitters (A380Trail, A380Heat: "Unknown emitter
+    type" in Log.txt) and draws its default engine effect instead, a white trail from each exhaust
+    at any altitude (14 December flight). Plane Maker's Invisible Parts check-box for it."""
+    out["acf/_no_default_engine_fx"] = "1"
 
 
 def hide_default_parts(out):
