@@ -274,15 +274,18 @@ def convert(p12, donor):
             out[k] = AIRFOILS[v]
     strip_drawn_geometry(out)
     hide_default_parts(out)
-    no_default_engine_effects(out)
+    engine_effects_behind_the_engines(out)
     return out
 
 
-def no_default_engine_effects(out):
+def engine_effects_behind_the_engines(out):
     """X-Plane 11 skips the OBJs' own XP12 engine emitters (A380Trail, A380Heat: "Unknown emitter
-    type" in Log.txt) and draws its default engine effect instead, a white trail from each exhaust
-    at any altitude (14 December flight). Plane Maker's Invisible Parts check-box for it."""
-    out["acf/_no_default_engine_fx"] = "1"
+    type" in Log.txt) and draws its default engine effect, contrail included, from each engine's
+    location point, which the converted model puts at the core nozzle. A contrail becomes visible
+    about 0.1 s after the exhaust leaves the engine, some 25 m behind it at cruise, so the effect
+    starts 82 ft (25 m) aft of the nozzle (_exhaust_os_xyz is in feet, +z aft)."""
+    for e in range(int(num(out.get("acf/_num_engn"), 4) or 4)):
+        out[f"_engn/{e}/_exhaust_os_xyz/2"] = "82.000000000"
 
 
 def hide_default_parts(out):
