@@ -17,22 +17,24 @@ jobs:
           set -euo pipefail
           mkdir -p dl obj pub
           api=https://api.github.com/repos/Vihaan2012-cmyk/A380-For-X-Plane-12-Based-on-The-FBW-A380/releases
-          curl -fsSL "$api?per_page=5" > releases.json
+          curl -fsSL "$api?per_page=100" > releases.json
           python3 - <<'PY' > pub/releases.txt
           import json
           for r in json.load(open('releases.json')):
               print(r['tag_name'], r['published_at'])
-              for a in r['assets']: print('   ', a['name'], a['size'])
+              for a in r['assets']:
+                  if a['size'] > 50_000_000: print('   ', a['name'], a['size'])
           PY
           cat pub/releases.txt
           python3 - <<'PY' > urls.txt
           import json
           rs = json.load(open('releases.json'))
-          r = rs[0]
-          for a in r['assets']:
-              n = a['name']
-              if n.endswith('.zip') and 'texture' not in n.lower() and 'xp11' not in n.lower():
-                  print(a['browser_download_url'])
+          for r in rs:
+              big = [a for a in r['assets'] if a['name'].endswith('.zip') and a['size'] > 200_000_000
+                     and not any(t in a['name'].lower() for t in ('texture', '4k', '8k', '2k', '1k'))]
+              if big:
+                  for a in big: print(a['browser_download_url'])
+                  break
           PY
           cat urls.txt
           while read -r u; do
