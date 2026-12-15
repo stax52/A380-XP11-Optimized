@@ -30,20 +30,43 @@ jobs:
           import json
           rs = json.load(open('releases.json'))
           for r in rs:
-              big = [a for a in r['assets'] if a['name'].endswith('.zip') and a['size'] > 200_000_000
-                     and not any(t in a['name'].lower() for t in ('texture', '4k', '8k', '2k', '1k'))]
-              if big:
-                  for a in big: print(a['browser_download_url'])
+              hits = [a for a in r['assets'] if a['name'].startswith('fbw-a380x-xp11-') and a['name'].endswith('.zip') and a['size'] > 500_000_000]
+              if hits:
+                  for a in hits: print(a['browser_download_url'])
                   break
           PY
           cat urls.txt
           while read -r u; do
             f="dl/$(basename "$u")"
             curl -fsSL --retry 3 -o "$f" "$u"
-            unzip -l "$f" | grep -i "objects/a380_exterior_0[0-9][0-9].*\.obj$" | awk '{print $4}' > list.txt || true
-            if [ -s list.txt ]; then unzip -q -o "$f" $(cat list.txt) -d obj; fi
+            7z l -slt "$f" > listing.txt
+            python3 - <<'PY' >> pub/listing.txt
+          import re
+          name = size = None
+          for line in open('listing.txt', errors='replace'):
+              if line.startswith('Path = '): name = line[7:].strip()
+              elif line.startswith('Size = '): size = line[7:].strip()
+              elif line.strip() == '' and name:
+                  print(size, name); name = size = None
+          PY
+            7z x -y -bd -oobj "$f" -r 'a380_exterior_0*.obj' '*.dds' '*.png' > /dev/null || echo "7z returned $?"
             rm -f "$f"
           done < urls.txt
+          python3 - <<'PY' > pub/textures.txt
+          import glob, os, struct
+          for path in sorted(glob.glob('obj/**/*', recursive=True)):
+              low = path.lower()
+              if not (low.endswith('.dds') or low.endswith('.png')) or '/objects/' not in low.replace('\\', '/'):
+                  continue
+              with open(path, 'rb') as fh: head = fh.read(160)
+              if low.endswith('.dds') and head[:4] == b'DDS ':
+                  h, w = struct.unpack('<II', head[12:20]); mips = struct.unpack('<I', head[28:32])[0]; fourcc = head[84:88].decode('latin-1')
+                  print(f'{w}x{h} mips {mips} {fourcc} {os.path.getsize(path)} {path}')
+              elif head[:8] == b'\x89PNG\r\n\x1a\n':
+                  w, h = struct.unpack('>II', head[16:24])
+                  print(f'{w}x{h} png {os.path.getsize(path)} {path}')
+          PY
+          wc -l pub/textures.txt
           find obj -name "*.obj" | wc -l
           python3 - <<'PY' > pub/nacelles.txt
           import glob, os, math, collections
